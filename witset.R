@@ -1,15 +1,23 @@
+
 # Witset MR
-#QA and pre-analysis
+#Analysis set-up
 
 # Author: Kristen Peck
 # Created: fall 2021, updated Fall/winter 2022/23
 # revisited Feb 2025 for final report
+# updated in Nov 2025 for PSR
+# split off annual QA script into a new script: witset.yrlyQA.R
 
 library(tidyverse) #; citation("tidyverse")
 library(readxl) #; citation("readxl")
 library(lubridate) #; citation("lubridate")
 library(recapr)
 library(gridExtra) #; citation("gridExtra")
+#install.packages(c('checkmate', 'msm', 'numDeriv', 'reshape2', 'TMB', 'RcppEigen'))
+# install.packages("SPAS", repos = "https://cran.r-project.org/src/contrib/Archive/SPAS") #SPAS is now archived
+# devtools::install_github("cschwarz-stat-sfu-ca/SPAS", dependencies = TRUE,
+#                          build_vignettes = TRUE)
+library(SPAS)
 #citation("knitr")
 
 # load exported tables for Dates, SK, CO, CH, ST, and (new in 2023) the seine effort
@@ -102,7 +110,43 @@ samplingeffort <- rbind(samplingeffort22,samplingeffort23, samplingeffort24) %>%
   mutate(duration.hrs = difftime(end_time,start_time,units = "hours"))
 
 
-witset.raw <- rbind(witset.raw.upto22, witset.raw.upto23, witset.raw.upto24) 
+#include preliminary 2025 data sent by Sam Vincent early Nov
+
+witset.raw.upto25_1 <- rbind(read_excel("./data/Tag_Data_Sockeye2025-1.xlsx",
+                                      .name_repair="universal",col_types = ct),
+                           read_excel("./data/Tag_Data_Coho2025-1.xlsx",
+                                      .name_repair="universal",col_types = ct))%>%
+  left_join(read_excel("./data/Tag_Data_Sample_Dates2025-1.xlsx",.name_repair="universal"),
+            by="Sample_Id") %>%
+  filter(sample_year %in% 2025)
+
+witset.raw.upto25_2 <- rbind(read_excel("./data/Tag_Data_Sockeye2025-2.xlsx",
+                                        .name_repair="universal",col_types = ct),
+                             read_excel("./data/Tag_Data_Coho2025-2.xlsx",
+                                        .name_repair="universal",col_types = ct))%>%
+  left_join(read_excel("./data/Tag_Data_Sample_Dates2025-2.xlsx",.name_repair="universal"),
+            by="Sample_Id") %>%
+  filter(sample_year %in% 2025)
+
+witset.raw.upto25 <- rbind(witset.raw.upto25_1,witset.raw.upto25_2)
+
+
+#include preliminary 2026 data sent by Sam Vincent mid Nov
+
+witset.raw.upto26 <- rbind(read_excel("./data/Tag_Data_Sockeye2026.xlsx",
+                                      .name_repair="universal",col_types = ct),
+                           read_excel("./data/Tag_Data_Coho2026.xlsx",
+                                      .name_repair="universal",col_types = ct),
+                           read_excel("./data/Tag_Data_Chinook2026.xlsx",
+                                      .name_repair="universal",col_types = ct),
+                           read_excel("./data/Tag_Data_Steelhead2026.xlsx",
+                                      .name_repair="universal",col_types = ct))%>%
+  left_join(read_excel("./data/Tag_Data_Sample_Dates2026.xlsx",.name_repair="universal"),
+            by="Sample_Id") %>%
+  filter(sample_year %in% 2026)
+
+
+witset.raw <- rbind(witset.raw.upto22, witset.raw.upto23, witset.raw.upto24, witset.raw.upto25,witset.raw.upto26) 
 
 
 #clean up and pair down dataset
@@ -135,17 +179,42 @@ witset <- witset.raw %>%
          myTagNumber = Recaptured.number) %>% #starts with recap # in this spot so if there is an applied tag it will overwrite
   mutate(myTagColor = ifelse(!is.na(AppliedColor),AppliedColor,myTagColor)) %>% 
   mutate(myTagNumber = ifelse(!is.na(AppliedColor),AppliedTagNumber,myTagNumber)) %>% 
+  mutate(myTagCaudal = RecapturedCaudalPunch, 
+         myTagCaudal = ifelse(!is.na(AppliedCaudalPunch),AppliedCaudalPunch,myTagCaudal)) %>% 
   mutate(ISOweek = isoweek(Sample_Date)) %>% 
   mutate(SYT = paste(Species, year, myTagNumber, sep=".")) 
-#Note that applied tag is in tag.yr.sp, not recap tag in cases of AR
+#Note that applied tag is in myTagNumber, not recap tag in cases of AR
+
+
 
 
 rm(list = c("samplingeffort22","samplingeffort23","samplingeffort24", "ct","nms",
-            "witset.raw.upto22", "witset.raw.upto23", "witset.raw.upto24"))
+            "witset.raw.upto22", "witset.raw.upto23", "witset.raw.upto24","witset.raw.upto25_1",
+            "witset.raw.upto25_2"))
 
 #### Years select ####
 
-yr.select <- 2018:2024 # will change this to c(2015:2016, 2018:2024) once DB goes thru 2015,2016 data
+yr.select <- 2019:2026 # will change this to c(2015:2024) once DB & I go thru 2015,2016,2017 data
+
+
+
+#is caudal punch consistently lower caudal for camp, upper for canyon?
+# add some QA for CaudalPunch to other yearly script
+
+witset %>% 
+  filter(TagStatus %in% c("A","A2"), year %in% yr.select, Species %in%c("CO","SK")) %>% 
+  group_by(year, Species, Location_Code) %>% 
+  summarize(n = n(),
+            n.caudal = length(which(!is.na(myTagCaudal))))
+witset %>% 
+  filter(TagStatus %in% c("R"), year %in% yr.select, Species %in%c("CO")) %>% 
+  group_by(year, Species, Location_Code) %>% 
+  summarize(n = n(),
+            n.caudal = length(which(!is.na(myTagCaudal))))
+
+witset[which(!is.na(witset$AppliedCaudalPunch)&!is.na(witset$RecapturedCaudalPunch)),
+       c("Counter","Species","year","TagStatus")]
+
 
 
 #### CPUE Seine ####
@@ -243,16 +312,15 @@ print.data.frame(witset %>%
 # make a summary table of last several years
 
 table.summary <- witset %>% 
-  #filter(year %in% yr.select) %>% 
+  filter(year %in% yr.select) %>% 
   group_by(year, Location_Code) %>% 
-  summarize(first=format(as.Date(min(Sample_Date)), format = "%d-%b"),
-            last=format(as.Date(max(Sample_Date)), format = "%d-%b"),
-            n.days = length(unique(Sample_Date)),
+  summarize(first.day=format(as.Date(min(Sample_Date)), format = "%d-%b"),
+            last.day=format(as.Date(max(Sample_Date)), format = "%d-%b"),
+            days.fished = length(unique(Sample_Date)),
             totSK = length(which(Species %in% "SK")),
-            totCO = length(which(Species %in% "CO")),
-            totCH = length(which(Species %in% "CH")),
-            totST = length(which(Species %in% "ST"))) 
+            totCO = length(which(Species %in% "CO"))) 
 table.summary
+
 
 
 tag.table.summary <- witset %>% 
@@ -263,27 +331,11 @@ tag.table.summary <- witset %>%
             last.day.in.season=format(as.Date(max(Sample_Date)), format = "%d-%b"),
             n.days.in.season = length(unique(Sample_Date)),
             taggedSK = length(which(Species %in% "SK")),
-            taggedCO = length(which(Species %in% "CO")),
-            taggedCH = length(which(Species %in% "CH")),
-            taggedST = length(which(Species %in% "ST"))) 
+            taggedCO = length(which(Species %in% "CO"))) 
 # tag.table.summary %>% 
 #   write_csv("tag.table.summary.csv")
 
 # Note that these numbers do not match up with the Seine effort tallies. Compare diffs
-
-tmp <- effort.camp.byyr %>% 
-  left_join(table.summary, by = c("sample_year"="year","Location_Code")) %>% 
-  select(sample_year, Location_Code, num.days.fished, n.days,effortSK = tot.SK, 
-         tagSK = totSK, effortCO = tot.CO, tagCO = totCO, 
-         effortCH = tot.CH, tagCH = totCH, effortST = tot.ST, tagST = totST 
-         )
-
-# It is mostly the CH at the seine that the tag data was no good for. Sub in this value
-
-table.summary.re <- table.summary %>% 
-  mutate(totCH = ifelse(year %in% 2023 & Location_Code %in% "Campground",
-                        as.integer(effort.camp.byyr[effort.camp.byyr$sample_year %in% 2023,"tot.CH"]),
-                        totCH))
 
 
 # how many of each species per day in recent year?
@@ -308,340 +360,18 @@ witset.daily <- witset %>%
 
 table.tagstatus <- witset %>% 
   filter(year %in% yr.select, Species %in% c("CO","SK")) %>% 
-  group_by(Species, year) %>% 
+  group_by(Species, year, Location_Code) %>% 
   summarize(tot.A = length(which(TagStatus %in% "A")),
             tot.A2 = length(which(TagStatus %in% "A2")),
             tot.AR = length(which(TagStatus %in% "AR")),
-            tot.R = length(which(TagStatus %in% "R")),
-            tot.NA = length(which(TagStatus %in% "NA")),
+            tot.R = length(which(TagStatus %in% "R"& Harvested %in% F)),
+            tot.RH = length(which(TagStatus %in% "R"& Harvested %in% T)),
+            tot.NA = length(which(TagStatus %in% "NA"& Harvested %in% F)),
             #tot.NA2 = length(which(is.na(TagStatus))),
-            tot.Harvested = length(which(Harvested %in% T)))
+            tot.H = length(which(Harvested %in% T)))
 table.tagstatus
 
-
-#### QA/QC each year ####
-
-# to add: check number of records by day and by species to see if days were double-entered
-# what is the ave/longest time between tagging and recapture? TBD
-# Carl looked at this with the BTSPAS groupings
-
-# for AR, are these included as new fish when tag replaced? Exclude entirely?
-
-
-
-yr.select.QA <- 2024
-
-
-#species records missing dates:
-
-witset.raw %>% 
-  filter(is.na(Sample_Date), sample_year %in% yr.select.QA)
-# fixed orphan records
-
-# # look for weird tag colours 
-# unique(witset.raw$AppliedColor)
-# unique(witset.raw$Recaptured.Color) #fixed some of the really weird coho records
-# print.data.frame(witset.raw[which(witset.raw$Recaptured.Color %in% "Blue"),c("Sample_Date","Location_Code",
-#                                                               "Species","Sex",
-#                                                               "Recaptured.number")])
-# 
-#from Carl
-
-# #any missing year
-# xtabs(~Sample_Id+Species, data=witset[ is.na(witset$year),], exclude=NULL, na.action=na.pass)
-# 
-# xtabs(~year+TagStatus, data=witset[witset$Species=="CH",], exclude=NULL, na.action=na.pass)
-# 
-# # location of application or capture- should be "Campground" or "Canyon"
-# xtabs(~Species+Location_Code, data=witset, exclude=NULL, na.action=na.pass)
-# 
-# # tag status - should be A, A2, AR, NA, R
-# xtabs(~Species+TagStatus, data=witset, exclude=NULL, na.action=na.pass)
-# 
-# # year
-# xtabs(~Species+year, data=witset, exclude=NULL, na.action=na.pass)
-# 
-# xtabs(~TagStatus+year+Species, data=witset, exclude=NULL, na.action=na.pass)
-# 
-# xtabs(~TagStatus+Location_Code, data=witset, exclude=NULL, na.action=na.pass)
-# xtabs(~TagStatus+AppliedCaudalPunch+Species, data=witset, exclude=NULL, na.action=na.pass)
-# 
-# xtabs(~AppliedCaudalPunch+year+Species, data=witset, exclude=NULL, na.action=na.pass)
-# 
-# xtabs(~AppliedCaudalPunch+year, data=witset, exclude=NULL, na.action=na.pass)
-# 
-# # Look like RemovedColor and RemovedTagNumber are never used
-# xtabs(~RemovedTagNumber, data=witset, exclude=NULL, na.action=na.pass)
-# xtabs(~RemovedTagColor,  data=witset, exclude=NULL, na.action=na.pass)
-# witset$RemovedTagNumber <- NULL
-# witset$RemovedTagColor  <- NULL
-# 
-# # check the double tagged fish.
-# select <- witset$TagStatus=="A2"
-# sum(select)
-# temp <- witset[select, c("year","Sample_Date","Location_Code","Species","TagStatus","AppliedColor","AppliedTagNumber","AppliedTagNumber2","Recaptured.Color","Recaptured.number","Comments.x")]
-# temp <- temp[ order(temp$Species, temp$Sample_Date),]
-# temp
-# 
-# # check for applied and recapture number field both non-NA
-# xtabs(~is.na(AppliedTagNumber)+is.na(Recaptured.number), data=witset, exclude=NULL, na.action=na.pass)
-# # Lots of records with AppliedTagNumber and RecapturedTagNumber are both NA - these must be captures of 
-# # fish that are not tagged.
-# # A few records where both fields are given
-# select <- !is.na(witset$AppliedTagNumber) & !is.na(witset$Recaptured.number)
-# sum(select)
-# (temp <- witset[select,])
-# #write.csv(temp, file="both-applied-recap-numbers.csv", row.names=FALSE)
-# 
-# 
-# ## Tag status of NA is typically missing because fish is harvested but not always
-# ## If not harvested, with a tag status of NA and a tag number present, we change to NA
-# witset$TagStatus[ witset$TagStatus == "NA"] <- NA
-# xtabs(~TagStatus + Harvested, data=witset, exclude=NULL, na.action=na.pass)
-
-
-# ## sometimes tag status is missing (or set to NA), not harvested, and a tag number recorded
-# ## e.g. ST 58023
-# select <- is.na(witset$TagStatus) & !witset$Harvested & !is.na(witset$AppliedTagNumber)
-# sum(select)
-# temp <- witset[select, c("year","Sample_Date","Location_Code","Species","TagStatus","AppliedColor","AppliedTagNumber","Recaptured.Color","Recaptured.number","Comments.x")]
-# witset$TagStatus[select]<- "A"
-# witset$QA_Comments.x[select ] <- paste0(witset$QA_Comments.x[select], ";Changed tag status to A")
-
-# ## CH uses punches to record marking information
-# xtabs(~Species+AppliedCaudalPunch, data=witset, exclude=NULL, na.action=na.pass)
-# xtabs(~TagStatus+AppliedCaudalPunch, data=witset, exclude=NULL, na.action=na.pass)
-# xtabs(~Species+AppliedCaudalPunch+year, data=witset[is.na(witset$TagStatus),], exclude=NULL, na.action=na.pass)
-
-
-
-
-# look for and correct duplicate new tags within each species:
-tmp <- witset %>% 
-  filter(!is.na(new.tag), year %in% yr.select.QA) %>% 
-  mutate(tag.sp.year = paste0(new.tag,Species,year)) %>% 
-  filter(Species %in% c("CO","SK"))
-(tmp2 <- tmp[duplicated(tmp$tag.sp.year),] %>% 
-  select(Sample_Date, Location_Code, Species, Counter, new.tag) %>% 
-  arrange(Location_Code,Sample_Date))
-#2018 SK: did not do yet
-#2018 CO: could not fix g-65567 and 65556
-#2019 CO: 8 records, could not fix canyon records 
-#2020 SK: y-92871:y-92875 cannot be fixed
-#2020 CO: B-1159 and G-62323 to G-62327 not fixable 
-#2021 SK: y-4901 duplicate not fixable, the rest fixed
-#2021 CO: B-53760 duplicate not fixable, the rest fixed
-#2022: were 19 dupes, resolved most except two CO with missing tag number
-#2023: were 95 dupes, 9 CO not easily resolved: B-7032,7305,7274,7281*,7898,8119,8251,52747,52751 
-#2024: were 32 dupes, 2 SK not easily resolved
-
-
-#tool for searching tag #s 
-# witset[grep("66501",x = witset$AppliedTagNumber),]
-
-#difference between those with tag status A, A2 and AR vs a number in AppliedTag
-witset %>% 
-  filter(year %in% yr.select.QA, Species %in% c("CO","SK")) %>% 
-  filter(TagStatus %in% c("A","A2","AR")) %>% 
-  nrow()
-
-witset %>% 
-  filter(year %in% yr.select.QA, Species %in% c("CO","SK")) %>% 
-  filter(!is.na(AppliedTagNumber)) %>% 
-  nrow()
-
-witset %>% 
-  filter(year %in% yr.select.QA, Species %in% c("CO","SK")) %>% 
-  filter(TagStatus %in% c("A","A2","AR")& is.na(AppliedTagNumber)) %>% 
-  select(Sample_Date,Location_Code,Counter, Species, TagStatus,AppliedColor,
-         AppliedTagNumber)
-
-#none in 2018, 2019
-# about 7 entries total > 2018. Reduced to 2
-# 1 more in 2023
-# 3 in 2024 - fixed
-
-
-#difference between those with tag status R and AR vs 
-# a number in RecapTagNumber and Color
-witset %>% 
-  filter(year %in% yr.select.QA, Species %in% c("CO","SK")) %>% 
-  filter(TagStatus %in% c("R","AR")) %>% 
-  nrow() #more tag status R/AR than recap field filled in for ~66 fish, 7 more in 2023
-
-witset %>% 
-  filter(year %in% yr.select.QA, Species %in% c("CO","SK")) %>% 
-  filter(!is.na(Recaptured.Color)) %>% 
-  nrow()
-
-witset %>% 
-  filter(year %in% yr.select.QA, Species %in% c("CO","SK")) %>% 
-  filter(!is.na(Recaptured.number)) %>% 
-  nrow()
-
-witset %>% 
-  filter(year %in% yr.select.QA, Species %in% c("CO","SK")) %>% 
-  filter(!is.na(Recaptured.Color) & is.na(Recaptured.number)) %>% 
-  select(Sample_Date,Location_Code,Counter, Species, TagStatus,Recaptured.Color,
-         Recaptured.number)
-# 10 fish where the tag number was not recorded but there is a tag colour.Fixed 5
-# about 62 entries total, fixed some so now 46. 
-# Legitimate to forget these though and just go with number,
-# since most of them were batch-marked only when they should not have been and recorded
-# inconsistently. This would mask some actual recaps but we are most interested in 
-# tagged fish because they were for sure tagged and recaptured. Should mention this in 
-# the methods though... In future, can use this R rate for tag loss rate, 
-# and just use the recap tag number for the MR analysis
-# in 2023 there was one SK missing tag number with tag color
-# in 2024 they have many recap tag col missing, one not quickly resolvable 
-
-
-
-# orphan recap tags (that were never applied) - this version using tag status 
-uniq.applied.tag <- witset %>% 
-  filter(year %in% yr.select) %>% 
-  filter(!is.na(tag.yr.sp) & TagStatus %in% c("A","A2","AR")) %>%
-  group_by(year) %>% 
-  reframe(uniq.tag = unique(tag.yr.sp)) %>% 
-  mutate(TagStatus = "A")
-
-uniq.recap.tag <- witset %>% 
-  filter(year %in% yr.select.QA) %>% 
-  filter(!is.na(tag.yr.sp) & TagStatus %in% c("R")) %>% 
-  group_by(year, Species) %>% 
-  reframe(uniq.tag = unique(tag.yr.sp)) %>% 
-  mutate(TagStatus = "R") %>% 
-  left_join(uniq.applied.tag, by=c("year","uniq.tag")) %>% 
-  filter(is.na(TagStatus.y))
-uniq.recap.tag
-
-
-#total orphan tags:
-tot.recap.orphans <- uniq.recap.tag %>% 
-  filter(Species %in% c("CO", "SK")) %>% 
-  group_by(year, Species) %>% 
-  summarize(orphan.recaps = length(Species))
-tot.recap.orphans
-
-
-
-#how many recaptures without a new tag record? This one using color-number combos
-(new.recaps <- witset %>% 
-    filter(year %in% yr.select,Species %in% c("CO","SK")) %>% 
-    filter(!is.na(recap.tag), 
-           !(recap.tag %in% new.tag) )  %>% 
-  select(Sample_Date, Location_Code, Species, Counter, recap.tag, Sex, ForkLength) %>% 
-  arrange(Species, Location_Code, Sample_Date))
-
-# 2018: unsolved orphans: 59193,48052,6525,6506,65557
-# 2019: all resolved
-#there are 14 unresolvable recaps without tag applied in 2020
-#there are 15 recaptures without a matching tag number in 2021
-#canyon data not entered for SK on July 19th 2021- DONE
-#need to fix database structure for A2 tags (so they don't get put in recaps)-DONE
-
-#2020 CO: G-62576, B-45917, G-62502
-#there are 10 recaptures without a matching tag number in 2021 CO
-# most fixed, but B-53949 is an A2 (to fix)
-# Could not solve remaining orphan recaps at campground in 2022 (4)
-# Resolved CO canyon orphans in 2022 
-
-#2023 31 unresolveables (some may be SK misID'd as CO or vice versa?:
-#2023 SK: 4198, 9205 unresolvable,530,4528,4765,4040,4173,4194,4166
-#2023 CO: 2164,6562,5446,4409,4468,4457,44100,4497,62228,3423,2354,424,3919
-
-#2024 CO: 6 tags not resolvable, 4 from likely missing pages
-#2024 SK: 4 tags not resolvable, 1 likely from missing page.
-
-
-#how many new tag numbers with no colour?
-witset %>% 
-  filter(!is.na(AppliedTagNumber),is.na(AppliedColor), year %in% yr.select.QA,
-         Species %in% c("CO","SK")) %>% 
-  select(Sample_Date, Counter, new.tag, Species, Location_Code)
-# 1 tag with no colour, just a number in 2020 - unfixable
-#77 missing colour of tag, just 1 in 2021-fixed, 
-#had three (2 CO, 1ST)-all fixed. Just 5 between CH and ST
-# 2023 none
-# 2024 none
-
-#how many new tag colours with no tag number?
-(missing.applied.tagnum <- witset %>% 
-  filter(!is.na(AppliedColor),is.na(AppliedTagNumber), year %in% yr.select,Species %in% c("CO","SK")) %>% 
-  select(year, Sample_Date, Counter, new.tag, Species, Location_Code) %>% 
-  group_by(year, Species) %>% 
-  summarize(no.applied.tag = length(Species)))
-
-# 2 tags with no number in 2018
-# 1 tag with no number, just a colour in 2020
-#160 tags with no number, just a colour in 2021
-# 4 tags with no number in 2022, could only fix 2
-# 3 tags with no number in 2023, could fix 2, 1 SK remaining
-# 5 SK tags in 2024 all fixed
-
-#how many recap tag colours with no tag number?
-(missing.recap.tagnum <- witset %>% 
-  filter(!is.na(Recaptured.Color),is.na(Recaptured.number), year %in% yr.select,Species %in% c("CO","SK")) %>% 
-  select(year, Sample_Date, Counter, recap.tag, Species, Location_Code) %>% 
-  group_by(year, Species) %>% 
-  summarize(no.recap.tag = length(Species)))
-
-#none in 2020
-#160 tags with no number, just a colour; 
-# 3 in 2021, all b/c recap tag number doesn't exist
-# 1 in 2022, unfixable
-# 6 in 2023, fixed 4, 2 remaining
-# 1 SK in 2024, fixed
-
-#how many recap tag numbers with no colour?
-witset %>% 
-  filter(!is.na(Recaptured.number),is.na(Recaptured.Color), year %in% yr.select.QA,Species %in% c("CO","SK")) %>% 
-  select(year ,Sample_Date, Species, Counter, recap.tag)
-#none in 2018
-#one in 2019
-#none in 2020
-#none in 2021
-#none in 2022
-#5 CO in 2023. I could add blue here but the tag numbers don't make sense either
-# 13 in 2024, all but one fixed
-
-
-#Check if the tag status is recorded incorrectly:
-#looking for 1. Tagstatus A, A2, AR does not have col or # in applied columns
-#     2. TagStatus AR, R does not have col or # in recap cols
-#     3. TagStatus A, AR, A2 with harvested checked.
-
-no.tag.number <- witset %>% 
-    filter(year %in% yr.select.QA) %>% 
-    filter(Species %in% c("CO","SK")) %>% 
-    mutate(bad.tagstatus.applied = ifelse(TagStatus %in% c("A","A2","AR")&
-           is.na(AppliedTagNumber)&is.na(AppliedColor), "bad",NA)) %>% 
-    mutate(bad.tagstatus.recap = ifelse(TagStatus %in% c("R","AR")&
-            is.na(Recaptured.number)&is.na(Recaptured.Color), "bad",NA)) %>% 
-    mutate(bad.tagstatus.harvest = ifelse(TagStatus %in% c("A","A2","AR")&
-          Harvested %in% TRUE, "bad",NA)) %>% 
-    select(year,Sample_Date, Counter,Species,TagStatus,ForkLength,
-           bad.tagstatus.applied,bad.tagstatus.recap,
-           bad.tagstatus.harvest) %>% 
-  filter(!is.na(bad.tagstatus.recap)) %>% 
-    group_by(year, Species) %>% 
-    summarize(bad.tagstatus.applied=length(which(!is.na(bad.tagstatus.applied))),
-              bad.tagstatus.recap=length(which(!is.na(bad.tagstatus.recap))),
-              bad.tagstatus.harvest=length(which(!is.na(bad.tagstatus.harvest))))
-no.tag.number
-#49 cases where tag status was recorded as A, A2, or AR but no tag number 
-# or colour. Just 1 in 2021- fixed. None in 2020, 2022 for CO, SK
-# Most issues are with Recap tag number missing. 
-#2023 some of these unresolved for SK - one a fumble fish, another a tag loss that wasn't retagged
-#   CO - 3 lost tags, 2 re-applied (ARs) and 1 not
-#2019 last 5 not resolveable
-#2024 
-
-
-
-
-
-
+#write_csv(table.tagstatus, "table.tagstatus19-25.csv")
 
 ##### Fallback ####
 
@@ -774,7 +504,7 @@ repeat.captures <- witset %>%
   filter(number.recaps >1) %>% 
   arrange(year,Species,desc(number.recaps))
 
-table(repeat.captures[,c("year", "Species", "number.recaps")])
+#table(repeat.captures[,c("year", "Species", "number.recaps")])
 
 repeat.capturesX <- witset %>% 
   filter(!is.na(Recaptured.number), Species %in% c("SK","CO"),
@@ -806,6 +536,8 @@ plot.canyon.recaps
 #in 2022, 153 fish recapped at campground (126 CO,24 SK,3 ST), 
 # 11 SK (46%) and 46 CO (37%) of which were tagged at the canyon
 
+
+
 #### caudalpunch only fish ###
 
 # how do these look in the data?
@@ -816,14 +548,14 @@ plot.canyon.recaps
 
 witset %>% 
   filter(year %in% yr.select, Species %in% c("SK","CO")) %>% 
-  filter(TagStatus %in% "NA" & !is.na(RecapturedCaudalPunch)) %>% 
+  filter(TagStatus %in% "NA" & !is.na(myTagCaudal)) %>% 
   group_by(year, Species) %>% 
   summarize(n.caudalpunchonly = length(TagStatus), 
             mn.FL = mean(ForkLength, na.rm=T), sd.FL= sd(ForkLength, na.rm=T))
 
 caudalpunchonly <- witset %>% 
   filter(year %in% yr.select, Species %in% c("SK","CO")) %>% 
-  filter(TagStatus %in% "NA" & (!is.na(RecapturedCaudalPunch)|!is.na(AppliedCaudalPunch))) %>% 
+  filter(TagStatus %in% "NA" & (!is.na(myTagCaudal))) %>% 
   group_by(year, Species) %>% 
   summarize(n.NA = length(year), 
             mn.FL.caudalonly = mean(ForkLength, na.rm=T), 
@@ -846,7 +578,7 @@ nanikaswim <- read_excel("./data/NanikaSnorkel.xlsx",.name_repair = "universal")
 
 unique(nanikaswim$year)
 
-nanika.aerial.peak <- read_excel("./data/moricetown sockeye tagging estimates_v3-copy-5-Feb-2025.xlsx",
+nanika.aerial.peak <- read_excel("./data/moricetown sockeye tagging estimates_v3_copy-5-Nov-2025.xlsx",
                                  sheet="SKCompareEstimates", .name_repair = "universal")
 str(nanika.aerial.peak)
 
@@ -855,7 +587,7 @@ str(nanika.aerial.peak)
 n.counts <- nanikaswim %>% 
   filter(year %in% yr.select) #KP addition
 
-head(n.counts)
+n.counts
 
 
 
@@ -879,6 +611,41 @@ SKbylocation <- witset %>%
             recapped= length(which(TagStatus %in% c("AR","R")))) 
 SKbylocation
 
+##### tag loss-SKR ####
+
+# Oct 1 2002 survey
+# 446 untagged SK carcasses
+# 34 tagged SK carcasses
+# 6 SK carcasses with lost tag (obvious puncture along dorsal fin base)
+
+#   Total of 486 SK observed (excluding ~30 SK that were half eaten or were too decayed to use)
+
+total.fish.nan02 <- 446+34+6
+total.tags.nan02 <- 34
+total.lost.tags.nan02 <- 6
+total.untagged.inspected.nan02 <- 446
+
+x.nanika02 <- ((total.fish.nan02-total.tags.nan02)*total.lost.tags.nan02)/
+  ((total.untagged.inspected.nan02-total.tags.nan02)-total.lost.tags.nan02)
+(tag.loss.nanika02 <- x.nanika02/(x.nanika02+total.tags.nan02))
+
+#2003 surveys - 22 sept, 2 oct, 6 oct
+# 288 total fish observed
+# 74 recaps
+# 214 untagged observed
+# 3 with lost tag
+
+total.fish.nan03 <- 22+288+271
+total.tags.nan03 <- 5+74+65
+total.lost.tags.nan03 <- 0+3+0
+total.untagged.inspected.nan03 <- 17+214+206
+
+x.nanika03 <- ((total.fish.nan03-total.tags.nan03)*total.lost.tags.nan03)/
+  ((total.untagged.inspected.nan03-total.tags.nan03)-total.lost.tags.nan03)
+(tag.loss.nanika03 <- x.nanika03/(x.nanika03+total.tags.nan03))
+
+#mean tag loss
+SK.tag.retention <- 1-(tag.loss.nanika02+tag.loss.nanika03)/2
 
 
 # # # # # # # # # # # #
@@ -888,6 +655,9 @@ SKbylocation
 #get closed LP estimate (with Chapman mod) from fish tagged at
 #the campground then recaptured at the canyon. Assume no tags lost
 # (i.e. no fallback below study area)
+#This does not use tag IDs exactly, though it does exclude tag IDs from 
+#fish that were tagged at the Canyon from the canyon. This is a good estimate to
+#use for a prelim if there is messy data for PSR
 
 
 markedcampground <- witset %>% 
@@ -950,16 +720,16 @@ canyoncatch <- witset %>%
     group_by(year) %>% 
     summarize(total.catch = length(Sample_Date)))
 
-## LP with Chapman modifier for SK:
+## LP with Chapman modifier for SK (including tag loss applied to marked fish):
 LP <- m %>% 
   left_join(r) %>% 
   left_join(c) %>% 
-  mutate(LP = (marked)*(total.catch)/(recapped)) %>% #CS had a note about having to add the recapped fish to the numerator?
+  mutate(LP = (marked)*SK.tag.retention*(total.catch)/(recapped)) %>% #CS had a note about having to add the recapped fish to the numerator?
   mutate(Chap = NChapman(marked,total.catch,recapped)) %>% 
   mutate(vChap = vChapman(marked,total.catch,recapped)) %>% 
   mutate(seChap = seChapman(marked,total.catch,recapped)) %>% 
   mutate(CI95Chap = seChap*1.965) %>% 
-  mutate(Chap = ifelse(recapped >= 20, Chap, NA)) #only include those years with a reasonable number of raps
+  mutate(Chap = ifelse(recapped >= 10, Chap, NA)) #only include those years with a reasonable number of raps
 LP
 #write_csv(LP, file = "Chapman.estSK2012-2022.csv")
 
@@ -969,7 +739,6 @@ ggplot(data=LP)+
   geom_errorbar(aes(x=year, ymax=Chap+CI95Chap, ymin=Chap-CI95Chap),width=0.1)+
   scale_x_continuous(breaks = seq(min(LP$year),max(LP$year),1))+
   labs(title = "Sockeye In-Canyon Estimate", y="Pooled LP estimate (95%CI)")
-
 
 # check CPUE (based on a day as effort) for canyon and campground:
 
@@ -989,26 +758,26 @@ totalcaughtSK <- SKbylocation %>%
   filter(year %in% yr.select)
 
 plot.SK.daily <- ggplot(witsetSKrecent)+
-  geom_line(aes(x=as_date(fake.date), y=n.SK))+
+  geom_bar(aes(x=as_date(fake.date), y=n.SK), stat="identity")+
   geom_text(data = totalcaughtSK, aes(x=ymd("2023-09-10"), y=500,
                                       label=paste0("total caught=",
                                                    totalcaught)))+
   scale_x_date(date_breaks = "2 weeks", date_labels = "%b-%d")+
   facet_wrap(~year)+
-  labs(title = "Daily catch of sockeye Campground+Canyon (2018-2024)", y="daily catch of sockeye",
+  labs(title = "Daily catch of sockeye Campground+Canyon", y="daily catch of sockeye",
        x="date")+
   theme(axis.text.x = element_text(angle=45, hjust=1))
 plot.SK.daily
 
-#ggsave(plot = plot.SK.daily, filename = "dailySKcatch2018-2023.png",
-#       height = 4, width = 6,device = "png")
+# ggsave(plot = plot.SK.daily, filename = "dailySKcatch2019-2025.png",
+#        height = 6, width = 8,device = "png")
 
 
 
 
 
 # # # # # # # # # # # # # 
-#### COHO  Estimates ####
+#### CO  Estimates ####
 # # # # # # # # # # # # # 
 
 # look at total harvested, tagged, and recaptured by year
@@ -1062,18 +831,19 @@ totalcaughtCO <- CObylocation %>%
   filter(year %in% yr.select)
 
 plot.CO.daily <- ggplot(witsetCOrecent)+
-  geom_line(aes(x=as_date(fake.date), y=n.CO))+
-  geom_text(data = totalcaughtCO, aes(x=ymd("2023-10-08"), y=350,
+  geom_bar(aes(x=as_date(fake.date), y=n.CO), stat="identity")+
+  geom_text(data = totalcaughtCO, aes(x=ymd("2023-10-08"), y=375,
                                       label=paste0("total caught=\n",totalcaught)))+
   facet_wrap(~year)+
   scale_x_date(date_breaks = "2 weeks", date_labels = "%b-%d")+
-  labs(title = "Daily catch of coho at Campground+Canyon (2018-2023)", y="daily catch of coho",
+  scale_y_continuous(limits=c(0,500))+
+  labs(title = "Daily catch of coho at Campground+Canyon", y="daily catch of coho",
        x="date")+
   theme(axis.text.x = element_text(angle=45, hjust=1))
 plot.CO.daily
 
-#ggsave(plot = plot.CO.daily, filename = "dailyCOcatch2018-2023.png",
-#       height = 4, width = 6,device = "png")
+# ggsave(plot = plot.CO.daily, filename = "dailyCOcatch2019-2025.png",
+#       height = 6, width = 8,device = "png")
 
 
 
@@ -1081,18 +851,18 @@ plot.CO.daily
 
 
 
-nms <- names(read_excel("./data/TobogganFenceData_MASTER-copy26-Feb-2025.xlsx", 
+nms <- names(read_excel("./data/TobogganFenceData_MASTER-copy24-Nov-2026.xlsx", 
                         sheet = "IndividualFish",n_max = 0))
 ct <- ifelse(grepl("^poh_length_mm", nms)|grepl("^total", nms)|grepl("^recap_tag_number", nms), "numeric",
              ifelse(grepl("^recap_caudal_punch",nms),"text",
                     ifelse(grepl("^fumble_fish",nms),"logical","guess")))
 
 
-tobog.raw <- read_excel("./data/TobogganFenceData_MASTER-copy26-Feb-2025.xlsx",
+tobog.raw <- read_excel("./data/TobogganFenceData_MASTER-copy24-Nov-2026.xlsx",
                     sheet = "IndividualFish", col_types = ct) %>% 
   filter(species %in% "co") %>% 
   mutate(date = as_date(date), julian = yday(date), 
-         appr.date = as_date(julian, origin = ymd("2025-01-01"))) %>% 
+         appr.date = as_date(julian, origin = ymd("2026-01-01"))) %>% 
   mutate(species = toupper(species)) %>% 
   mutate(total = ifelse(is.na(total), 1, total)) %>% #could be corrected in database
   mutate(FL = as.numeric(fork_length_mm)/10) %>% 
@@ -1102,8 +872,8 @@ tobog.raw <- read_excel("./data/TobogganFenceData_MASTER-copy26-Feb-2025.xlsx",
   mutate(recap_tag_colour = tolower(recap_tag_colour)) %>% 
   mutate(witset.taglost = ifelse(recap_caudal_punch %in% c("top","bottom","yes")&
                                    (is.na(recap_tag_colour)&is.na(recap_tag_number)),T,F)) %>% #could be added to tobog database as separate field
-  mutate(total.hatchery = ifelse(mark_gender %in% c("af","am","aj"), total,NA)) %>% 
-  mutate(total.wild = ifelse(mark_gender %in% c("wf","wm","wj"), total,NA)) %>% 
+  mutate(total.hatchery = ifelse(mark_gender %in% c("af","am","aj","aun"), total,NA)) %>% 
+  mutate(total.wild = ifelse(mark_gender %in% c("wf","wm","wj","wun"), total,NA)) %>% 
   #mutate(recap_tag_colour = ifelse(tag_origin_code %in% "drake",NA,recap_tag_colour)) %>% #figured out these were just re-used tags from Drake
   #mutate(recap_tag_number = ifelse(tag_origin_code %in% "drake",NA,recap_tag_number)) %>% 
   mutate(remove = ifelse(recap_tag_colour %in% "orange" & year %in% c(2022,2024),T,
@@ -1141,7 +911,7 @@ str(tobog.yearly.sum)
 # a tag applied and somehow got downstream to come up again. 
 # So they should not be counted again. - DONE
 
-yr.select.QA
+yr.select.QA <- 2026
 
 # TBC tag recaps to remove from recap list
 # also remove similar untagged component? And why is 2024 different?
@@ -1154,7 +924,7 @@ tobog %>%
             #percent.tbctags.recapped = recaps.tbctags/total.tbctagsapplied*100,
             recaps.witset = length(which(!is.na(origin))),
             total.notrecaps = length(which(recap_tag_colour %in% c(NA))))
-#TBC tag recaps should now be zero
+#TBC tag recaps should now be zero (removed above)
 
 # summary table of catch:
 (table.tobog <- tobog %>% 
@@ -1163,10 +933,9 @@ tobog %>%
   summarize(totalcaught = sum(total),
             witset.tagged = sum(origin, na.rm=T),
             min.tagloss = sum(witset.taglost, na.rm=T),
-            hatchery.origin = sum(total.hatchery, na.rm=T),
-            wild.origin = sum(total.wild, na.rm=T) ))
-
-
+            hatchery.origin = round(sum(total.hatchery, na.rm=T)/sum(total.hatchery,total.wild, na.rm=T)*100,1),
+            wild.origin = round(sum(total.wild, na.rm=T)/sum(total.hatchery,total.wild, na.rm=T)*100,1)))
+write.csv(table.tobog, "table.tobog2019-2026.csv")
 
 
 # daily toboggan catch:
@@ -1221,22 +990,31 @@ t.markedunmarked <- plyr::ddply(t.markedunmarked.fish, c("date","year","Species"
 #as of 2023 was more explicitly part of protocol for a subset of fish
 
 (tag.loss <- tobog %>% 
-   filter(year %in% 2023:2024) %>% 
+   filter(year >= 2023) %>% 
    group_by(year) %>% 
-   summarize(total.inspected = length(which(!is.na(recap_caudal_punch))),
-             total.fish = sum(total),
-             min.tag.lost = sum(witset.taglost),
-             min.tag.loss.perc = min.tag.lost/total.inspected,
-             expanded.tag.loss = min.tag.loss.perc*total.fish,
+   summarize(total.fish = sum(total),
+             total.inspected = length(which(!is.na(recap_caudal_punch))),
+             total.uninspected = total.fish-total.inspected,
              witset.recaps = sum(origin, na.rm=T),
-             tag.loss.perc = expanded.tag.loss/(witset.recaps+expanded.tag.loss)))
-tag.loss$tag.loss.perc*100
+             untagged.inspected = total.inspected-witset.recaps,
+             sample.lost.tags = sum(witset.taglost),
+             CSmoment.estimator = ((total.fish-witset.recaps)*sample.lost.tags)/(untagged.inspected-sample.lost.tags),
+             prop.tag.loss = CSmoment.estimator/(CSmoment.estimator+witset.recaps)))
+mean(tag.loss$prop.tag.loss*100)
+
+
+
+tag.loss.df <- data.frame(year = 2019:2026, tag.loss.prop = NA) %>% 
+  mutate(tag.loss.prop = ifelse(year < 2023, mean(tag.loss$prop.tag.loss),tag.loss$prop.tag.loss )) %>%  #seems like this will bugger up when we have more years?
+  mutate(tag.retention = 1-tag.loss.prop)
+tag.loss.df
+
 
 
 # check FL of the Toboggan recaps and the FLs from Witset on measurements of the 
 # same fish. Only really started being part of protocol in 2023/2024
 (forklengths <- tobog %>% 
-  filter(year %in% 2023:2024, !is.na(recap_tag_number)) %>% 
+  filter(year %in% 2024:2026, !is.na(recap_tag_number)) %>% 
   select(recap_tag_number, mark_gender, FL, date) %>% 
   left_join(witset[witset$year %in% yr.select.QA,], 
             by = c("recap_tag_number"="AppliedTagNumber")) %>% 
@@ -1260,15 +1038,13 @@ ggplot(tobog)+
 
 
 # are Witset recaps size representative of TBC run? 
-ggplot(tobog[tobog$year %in% c(2023,2024),])+
+ggplot(tobog[tobog$year %in% c(2025,2026),])+
   geom_histogram(aes(x=FL, fill=!is.na(recap_tag_number)))+
   facet_wrap(~c(year))+
   labs(fill = "Is a recap?")
 
 
-
-
-# are there orphaned recap tags at TBC?
+# are there orphaned recap tags at TBC in QA year?
 tobog.tags <- tobog %>% 
   filter(!is.na(recap_tag_number), year %in% yr.select.QA) %>% 
   select(order,date,recap_tag_colour,recap_tag_number) %>% 
@@ -1276,6 +1052,7 @@ tobog.tags <- tobog %>%
               filter(Species %in% "CO") %>% 
               filter(year %in% yr.select.QA),
             by = c("recap_tag_number"="AppliedTagNumber")) 
+
 (tobog.tags  %>% 
   filter(is.na(Species)) %>% 
     arrange(recap_tag_number))
@@ -1538,14 +1315,12 @@ witset.missing.tagsSK <-  missing.AtagsSK %>%
 #                                       recap.tag = paste0("b","-",Recaptured.number),
 #                                       sample_year = 2024,Location_Code = "Canyon",
 #                                       Sample_Date = as_date(ymd("2024-08-19"))))
-
+# note that unless we set the seed we will have a different sample every time this is run
 
 
 # re-join with main witset db
 
 witset <- rbind(witset, witset.missing.tagsCO,witset.missing.tagsSK)
-
-# note that unless we set the seed we will have a different sample every time this is run
 
 
 # re:check orphans at Toboggan to see if above added tags solves it:
@@ -1556,6 +1331,9 @@ tobog.tags <- tobog %>%
               filter(Species %in% "CO") %>% 
               filter(year %in% yr.select),
             by = c("recap_tag_number"="AppliedTagNumber", "year")) 
+#fixed dupl tag 62323 in Witset data- DONE
+#dupl tag in Tobog still needs correction (go thru tags from 2020) - DONE
+
 (tobog.tags  %>% 
     filter(is.na(Species), year %in% yr.select.QA))
 
@@ -1611,7 +1389,7 @@ uniq.recap.tag <- witset %>%
 uniq.recap.tag
 
 
-#total orphan tags:
+#total orphan tags remaining:
 tot.recap.orphans <- uniq.recap.tag %>% 
   filter(Species %in% c("CO","SK")) %>% 
   group_by(year, Species) %>% 
@@ -1625,14 +1403,14 @@ uniq.sp.yr <- witset %>%
   mutate(sp.yr = paste0(year,Species)) 
 
 
-problems.remaining <- data.frame(year = as.numeric(substr(unique(uniq.sp.yr$sp.yr),1,4)),
-                                 Species = substr(unique(uniq.sp.yr$sp.yr),5,6)) %>% 
-  full_join(missing.applied.tagnum, by = c("year","Species")) %>% 
-  left_join(missing.recap.tagnum, by = c("year","Species")) %>% 
-  left_join(tot.recap.orphans, by = c("year","Species")) %>% 
-  left_join(no.tag.number, by = c("year","Species")) %>% 
-  arrange(year, Species)
-problems.remaining
+# problems.remaining <- data.frame(year = as.numeric(substr(unique(uniq.sp.yr$sp.yr),1,4)),
+#                                  Species = substr(unique(uniq.sp.yr$sp.yr),5,6)) %>% 
+#   full_join(missing.applied.tagnum, by = c("year","Species")) %>% 
+#   left_join(missing.recap.tagnum, by = c("year","Species")) %>% 
+#   left_join(tot.recap.orphans, by = c("year","Species")) %>% 
+#   left_join(no.tag.number, by = c("year","Species")) %>% 
+#   arrange(year, Species)
+# problems.remaining
 
 
 
@@ -1727,7 +1505,7 @@ ggplot(rbind(COCamp,COCanyon))+
 
 
 
-#generate LP estimates using only campground OR canyon and toboggan
+#generate LP estimates using only campground OR canyon and second location toboggan
 #This might help point out if there is differential survival/tag loss from
 # one location or the other?
 
@@ -1767,108 +1545,131 @@ plot.recap.origin.tobog
 
 
 
-#### Capture Histories ####
+#### Capture Histories - In-canyon ####
 
-#KP's try at capture histories...:
-#Applied tags
-applied.witset <- witset %>% 
-  filter(!is.na(AppliedTagNumber)) %>% 
-  filter(year %in% yr.select, Species %in% c("CO","SK")) %>% 
+# #KP's basic Petersen (with Chapman modifier) 
+# using all tagged fish, with a combination of 
+# tag status and EITHER col or number and a caudal punch
+#NOTE: we need to use the individual IDs for the in-canyon estimate
+#because otherwise the recaps could come from either location!
+
+# could modify to see if we can use caudal punch for origin - negative, checked this out 
+# and there are too many gaps in data 
+
+#Applied tags at Campground
+applied.camp <- witset %>%
+  filter(!is.na(myTagNumber),TagStatus %in% c("A","A2","AR"), Location_Code %in% "Campground") %>% #
+  filter(year %in% yr.select, Species %in% c("CO","SK")) %>%
   select(year, Sample_Date, Location_Code, Species,TagStatus,
-         tag.col=AppliedColor, tag.num = AppliedTagNumber,
-         ForkLength, Sex)
+         AppliedColor, AppliedTagNumber,myTagColor, myTagNumber,
+         ForkLength, Sex, SYT)
 
-#how many with status A, A2, AR but excluding because no number?
-witset %>% 
-  filter(year %in% yr.select, Species %in% c("CO","SK")) %>% 
-  filter(TagStatus %in% c("A","A2","AR")& is.na(AppliedTagNumber)) %>% 
-  select(Sample_Date,Location_Code,Counter, Species, TagStatus,AppliedColor,
-         AppliedTagNumber) %>% 
-  nrow()
+applied.camp %>% 
+  filter(year %in% 2026, Species %in% "CO")
+
+uniq.applied.SYT <- unique(applied.camp$SYT)
+
+m1 <- applied.camp %>%  # this does not include tag loss b/c in-canyon
+  group_by(Species,year) %>% 
+  summarize(m1 = length(Species)) 
+
+# 3 fish 2019-2024 with status A, A2, AR but excluding because no number
 
 
-recap.witset <- witset %>% 
-  filter(!is.na(Recaptured.number)) %>% 
-  filter(year %in% yr.select, Species %in% c("CO","SK", "ST")) %>% 
+recap.canyon <- witset %>%
+  #filter(!is.na(witset$myTagNumber)) %>% 
+  filter(TagStatus %in% c("R","AR"), Location_Code %in% "Canyon") %>% 
+  filter(year %in% yr.select, Species %in% c("CO","SK")) %>%
+  mutate(SYT = ifelse(SYT %in% uniq.applied.SYT, SYT, NA)) %>% #this is filtering for only those fish tagged at the campground
+  filter(!is.na(SYT)) %>% 
   select(year, Sample_Date, Location_Code, Species,TagStatus,
-          tag.col=Recaptured.Color, tag.num = Recaptured.number,
-          ForkLength, Sex)
+          Recaptured.Color, Recaptured.number,myTagNumber, myTagColor,
+          ForkLength, Sex, SYT)
 
-#how many recaps excluded because have no number?
-witset %>% 
-  filter(year %in% yr.select, Species %in% c("CO","SK")) %>% 
-  filter(TagStatus %in% c("R","AR") & is.na(Recaptured.number)) %>% 
-  select(Sample_Date,Location_Code,Counter, Species, TagStatus,Recaptured.Color,
-         Recaptured.number) %>% 
-  nrow()
+
+# 1 recaps excluded because have no number
+recap.canyon[which(duplicated(recap.canyon$SYT)),"TagStatus"]<- NA
+# in the canyon there are 6 duplicate recaps which will seem like 
+# individual fish if left in. LP without replacement
+
+recap.canyon <- recap.canyon %>% 
+  filter(!is.na(TagStatus))
+
+m2 <- recap.canyon %>% 
+  group_by(Species,year) %>% 
+  summarize(m2 = length(Species)) 
+
+# all captures at canyon
+
+new.canyon <- witset %>%
+  filter(TagStatus %in% c("NA","A","A2"), Location_Code %in% "Canyon") %>% 
+  filter(year %in% yr.select, Species %in% c("CO","SK")) %>%
+  select(year, Sample_Date, Location_Code, Species,TagStatus,
+         Recaptured.Color, Recaptured.number,myTagNumber, myTagColor,
+         ForkLength, Sex, SYT)
+
+u2 <- new.canyon %>% 
+  group_by(Species, year) %>% 
+  summarize(u2 = length(Species)) %>% 
+  left_join(m1) %>% 
+  left_join(m2) %>% 
+  select(year, Species, m1, u2, m2)
+
+LP.incanyon <- u2 %>% 
+  mutate(LP = recapr::NChapman(n1 = m1, n2 = u2+m2, m2 = m2),
+         se = recapr::seChapman(n1 = m1, n2 = u2+m2, m2 = m2),
+         RSE = se/LP,
+         n2 = u2+m2) %>% 
+  select(c(year, Species, m1, n2, m2, LP, se, RSE))
+LP.incanyon
 
 # how many double-counted AR fish that would be fixed if we were using individual capture histories?
-witset %>% 
-  filter(year %in% yr.select, Species %in% c("CO","SK")) %>% 
-  filter(TagStatus %in% c("AR")) %>% 
+witset %>%
+  filter(year %in% yr.select, Species %in% c("CO","SK")) %>%
+  filter(TagStatus %in% c("AR")) %>%
   nrow()
 
-#stack these so 1 row = 1 fish:
-
-tags.all.witset <- rbind(applied.witset, recap.witset) %>% 
-  mutate(tag.yr.sp = paste0(tag.num, year, Species),
-         ISOweek = isoweek(Sample_Date)) %>% 
-  arrange(year,Species, tag.num)
-
-
-
-uniq.tags <- data.frame(tag.yr.sp = unique(tags.all.witset$tag.yr.sp)) %>% 
-  mutate(ID = 1:length(unique(tags.all.witset$tag.yr.sp)))
-#abandoned for the moment, since Carl's method works after some small adjustments
+# #stack these so 1 row = 1 fish? Currently counted as new fish and as recaps above, which is okay here. 
 
 
 
 ## ## ##
 # From carl's script:
-# witset <- witset %>% 
-#   mutate(AppliedTagNumberPresent = !is.na(witset$AppliedTagNumber), #uses only those fish with tag number
-#          RecapturedTagNumberPresent=!is.na(witset$Recaptured.number)) %>% 
-#   mutate(VentralClip = NULL, AdiposeClip = NULL) %>% 
-#   mutate(Year.Species = paste0(year,".",Species)) %>% 
-#   mutate(AppliedColor = tolower(AppliedColor),
-#          RecapturedColor = tolower(Recaptured.Color)) %>% 
-#   mutate(myTagColor = Recaptured.Color, 
-#          myTagNumber = Recaptured.number) %>% #starts with recap # in this spot so if there is an applied tag it will overwrite
-#   mutate(ISOweek = isoweek(Sample_Date)) %>% 
-#   mutate(SYT = paste(Species, year, myTagNumber, sep=".")) %>% 
-#   filter(Species %in% c("CO","SK")) #filter for just these two sp
+# 
+# #look at whether there are recaps before applied tags
+# bad.recaps <- plyr::ddply(witset[witset$year %in% yr.select,], c("Species","year","myTagNumber"), function(x){
+#   # see if the fish is both released and recaptured
+#   if(x$Species[1] %in% c("CO","SK") & !is.na(x$myTagNumber[1])){
+#     #if(x$myTagNumber[1] == 36199)
+#     #browser()
+#     release_date <- NA
+#     recap_date   <- NA
+#     select <- x$TagStatus %in% c("A","A2","AR") & x$Location_Code=="Campground"
+#     if( any(select)) {
+#       release_date<- min(x$Sample_Date[select])
+#     }
+#     select <- x$TagStatus %in% c("R","A","AR")  & x$Location_Code=="Canyon"
+#     if( any(select)){
+#       recap_date <- min(x$Sample_Date[select])
+#     }
+#     if (!is.na(release_date) & !is.na(recap_date) & (release_date > recap_date)){
+#       x$release_date <- release_date
+#       x$recap_date   <- recap_date
+#       return(x)
+#     }
+#     return(NULL)
+#   }
+#   return(NULL)
+# })
+# 
+# bad.recaps %>% 
+#   arrange(desc(year)) #one tag in 2023 (b-6408) that cannot explain the recapture before tagging
 
+#remove recap tag record for that one... maybe the fish discovered time travel? N=1 removed
 
-
-
-#look at whether there are recaps before applied tags
-bad.recaps <- plyr::ddply(witset[witset$year %in% yr.select,], c("Species","year","myTagNumber"), function(x){
-  # see if the fish is both released and recaptured
-  if(x$Species[1] %in% c("CO","SK") & !is.na(x$myTagNumber[1])){
-    #if(x$myTagNumber[1] == 36199)
-    #browser()
-    release_date <- NA
-    recap_date   <- NA
-    select <- x$TagStatus %in% c("A","A2","AR") & x$Location_Code=="Campground"
-    if( any(select)) {
-      release_date<- min(x$Sample_Date[select])
-    }
-    select <- x$TagStatus %in% c("R","A","AR")  & x$Location_Code=="Canyon"
-    if( any(select)){
-      recap_date <- min(x$Sample_Date[select])
-    }
-    if (!is.na(release_date) & !is.na(recap_date) & (release_date > recap_date)){
-      x$release_date <- release_date
-      x$recap_date   <- recap_date
-      return(x)
-    }
-    return(NULL)
-  }
-  return(NULL)
-})
-
-bad.recaps %>% 
-  arrange(desc(year)) #one tag in 2023 (b-6408) that cannot explain the recapture of
+witset <- witset %>% 
+  mutate(remove = ifelse(SYT %in% "CO.2023.6408" & TagStatus %in% "R", T, F)) %>% 
+  filter(remove %in% F)
 
 
 #KP re-assign fish with unidentifiable recapture (perhaps based on caudal punch) a TagStatus NA
@@ -1885,45 +1686,64 @@ witset[which(witset$TagStatus %in% "R" &
        "TagStatus"] <- "NA"
 
 
-#currently this does not include any harvest of tagged fish, but it could.
+
+# # Dealing with recaptured and harvested fish (remove entirely): ** to work on later
+# 
+# witset %>% 
+#   filter(TagStatus %in% "R",Harvested %in% T) %>% 
+#   select(year, TagStatus, Sample_Date, Time_of_Catch,Location_Code,
+#          Species, SYT, new.tag, recap.tag, RecapturedCaudalPunch) %>% 
+#   arrange(desc(year))
+# 
+# select <- witset %>% 
+#   filter(TagStatus %in% "R",Harvested %in% T) %>% 
+#   select(SYT) %>% 
+#   as.vector()
+# witset[which(witset$SYT %in% select), "remove"] <- T
+
+#note that myTagNumber combines AppliedTagNumber and RecapTagNumber, with Applied overwriting Recap when both present
+#also, repeat recaps use the earliest capture
 
 
-#original with mods:
+#basic capture history construction: 
+#This excludes some fish that could be used by the basic Petersen, 
+#since those tags with only the tag col known are excluded.
+
 cap.hist <- plyr::ddply(witset[witset$year %in% yr.select & witset$Species %in% c("CO","SK"),], 
                         c("Species","year","myTagNumber"), function(x){
-#cap.hist <- plyr::ddply(witset[1:100,], c("Species","year","myTagNumber"), function(x){
-  #default values
+  #default values:
   #browser()
   freq=0 
   hist=".."
   #live.hist = ".." started to include fate in here but left off for now
   w1 <- NA 
   w2 <- NA
-  # if a tag number is present, then this is a single fish and away we go
+  
+  # if a tag number is present:
   if(x$Species[1] %in% c("CO","SK") & !is.na(x$myTagNumber[1])){  
-    freq <- 1
+    freq <- 1 
     hist <- "00"
-    #live.hist = "00"
     w1 <- NA
     w2 <- NA
-    # applied in campground "1_"
+    # applied in campground "1_":
     select <- x$TagStatus %in% c("A","A2","AR")  & x$Location_Code=="Campground"
     if( any(select)) {
       substr(hist,1,1) <- '1'
-      #substr(live.hist) <- 
-      w1 <- min(x$ISOweek[select])
+      w1 <- min(x$ISOweek[select]) 
     }
     # applied or recaptured in canyon "_1"
-    select <- x$TagStatus %in% c("R","A","A2","AR")  & x$Location_Code=="Canyon"
+    select <- x$TagStatus %in% c("R","A","A2","AR") & x$Location_Code=="Canyon"
     if( any(select)){
       substr(hist,2,2) <- '1' 
       w2 <- min(x$ISOweek[select]) #the timing of the first capture (in cases of serial recaps)
     }
   } 
   #KP note that the below code gives capture histories to fish with no tag number @ canyon ("01"). 
-  if(x$Species[1] %in% c("CO","SK") & is.na(x$myTagNumber[1])){  # batch marks or first time captures in Canyon
+  # batch marks or first time captures in Canyon
+  if(x$Species[1] %in% c("CO","SK") & is.na(x$myTagNumber[1])){  
     # we will create individual capture histories for each fish so that stratification is a breeze later
     select <- x$TagStatus %in% c("NA","A","A2","AR") & x$Location_Code=="Canyon"
+    # Had some bugs re-running this script in 2025- the NAs were NOT in quotes. Seems to have corrected it
     x <- x[select,]
     freq <- 1
     hist <- rep("01", nrow(x))
@@ -1933,27 +1753,42 @@ cap.hist <- plyr::ddply(witset[witset$year %in% yr.select & witset$Species %in% 
   data.frame(hist=hist, freq=freq, w1=w1, w2=w2)
 }) 
 
-#comparing row numbers for troubleshooting
-# witset %>% 
-#   filter(year %in% yr.select, Location_Code %in% "Campground", Species %in% c("CO","SK")) %>% 
-#   summarize(tot.tagstatusA = length(which(TagStatus %in% c("A","A2"))),
-#             tot.appliedcol = length(which(!is.na(AppliedColor))),
-#             tot.appliednum = length(which(!is.na(AppliedTagNumber))))
-# 
-# witset %>% 
-#   filter(year %in% yr.select, Location_Code %in% "Canyon", Species %in% c("CO","SK")) %>% 
-#   summarize(tot.tagstatusANA = length(which(TagStatus %in% c("A","A2", "NA"))),
-#             tot.appliedcol = length(which(!is.na(AppliedColor))),
-#             tot.appliednum = length(which(!is.na(AppliedTagNumber))))
 
-# Had some bugs re-running this script in 2025- the NAs were NOT in brackets. Seems to have corrected it
+
+#comparing row numbers for troubleshooting
+witset %>%
+  filter(year %in% yr.select, Location_Code %in% "Campground", Species %in% c("CO","SK")) %>%
+  #group_by(year, Species) %>% 
+  summarize(camp.tot.tagstatusA = length(which(TagStatus %in% c("A","A2"))),
+            camp.tot.tagstatusAR = length(which(TagStatus %in% c("AR"))),
+            camp.tot.appliedcolor = length(which(!is.na(AppliedColor))),
+            camp.tot.appliednum = length(which(!is.na(AppliedTagNumber))))
+
+
+witset %>%
+  filter(year %in% yr.select, Location_Code %in% "Canyon", Species %in% c("CO","SK")) %>%
+  summarize(canyon.tot.tagstatusA = length(which(TagStatus %in% c("A","A2","AR"))),
+            canyon.tot.appliedcolor = length(which(!is.na(AppliedColor))),
+            canyon.tot.appliednum = length(which(!is.na(AppliedTagNumber))))
+
+
+cap.hist %>% 
+ # group_by(Species, year) %>% 
+  summarize(tot.camp = length(which(hist %in% "10" | hist %in% "11")),
+            tot.canyon = length(which(hist %in% "01"|hist %in% "11")),
+            tot.buggered = length(which(hist %in% "00")))
+
+#in my version there are 14 more fish in m_1 - likely a bunch of these are
+#the 00 fish that are recaps without ever having an applied tag.
+
+#these are misfits (n=32 from 2018-2024):
+cap.hist[cap.hist$hist%in%"00",]
 
 
 cap.hist$Species.Hist <- paste0(cap.hist$Species,'.', cap.hist$hist)
 
 xtabs(~Species+hist, data=cap.hist, exclude=NULL, na.action=na.pass)
-#these are misfits:
-cap.hist[cap.hist$hist%in%"00",]
+
 
 
 # make wide capture histories 
@@ -1970,12 +1805,19 @@ cap.hist.wide$m2 <- cap.hist.wide$"11"
 cap.hist.wide
 
 
+#calc in-canyon estimate with reduced data
+
 all.summary <- plyr::adply(cap.hist.wide,1, function(x){
   est <- SimplePetersen( x$n1, x$m2, x$n2-x$m2)
+  #est.compare <- NChapman(n1=x$n1, n2=x$n2, m2=x$m2) #gives same result, phew!
+  #SE.compare=round(seChapman(n1=x$n1, n2=x$n2, m2=x$m2))
   RSE=round(est$N.se/est$N.est,2) 
-  data.frame(N.est=round(est$N.est), N.se=round(est$N.se), RSE=RSE)
+  data.frame(N.est=round(est$N.est),
+             N.se=round(est$N.se), RSE=RSE)
 }) %>% 
   select(c("Species","year","n1","n2","m2","N.est","N.se","RSE"))
+all.summary
+
 
 
 #### Stratified Petersen ####
@@ -2046,8 +1888,241 @@ equal.RF <- plyr::dlply(cap.hist, c("Species","year"), function(x){
   
 })
 
+cap.hist <- cap.hist %>% ## ******* change to actual year range, just shortcutting here
+  filter(year %in% 2025:2026)
+
+# Make the release/recovery SPAS matrix
+spas.mat <- plyr::dlply(cap.hist[cap.hist$Species %in% c("CO","SK"),], c("Species","year"), function(x){
+  # remove any below diagonal elements
+  #browser()
+  select <- x$w1 > x$w2 & !is.na(x$w1) & !is.na(x$w2) # any releases before recover
+  x <- x[ !select,]
+  if(sum(select)>0)cat("Species ", x$Species[1], "year ", x$year[1], " removed ", sum(select), " fish with bad dates\n")
+  # remove any recoveries before the first release
+  select <- (x$w2 < min(x$w1, na.rm=TRUE))  & !is.na(x$w2)
+  if(sum(select)>0)cat("Species ", x$Species[1], "year ", x$year[1], " removed ", sum(select), " fish with w2 < min(w1) \n")
+  x <- x[!select,]
+  x$freq <- 1
+  # create dummy records with a freq of 0.1 to ensure that all combinations of w1 and w2 occur.
+  #browser()
+  dummy <- expand.grid(w1=c(NA, min(x$w1, na.rm=TRUE):max(x$w1, na.rm=TRUE)),
+                       w2=c(NA, min(x$w1, na.rm=TRUE):max(x$w2, na.rm=TRUE)),
+                       freq=.1)
+  
+  
+  spas.mat <- as.matrix(xtabs(freq~w1+w2, data=plyr::rbind.fill(x,dummy), exclude=NULL, na.action=na.pass))
+  spas.mat <- round(spas.mat)
+  #browser()
+  list(Species=x$Species[1],
+       year   =x$year[1],
+       spas.mat=spas.mat)
+})
+
+
+# process the SPAS matrices
+co.min.count.rec <- 100
+so.min.count.rec <- 100 #changed from 300, doesn't seem to be a really to be higher?
+#st.min.count.rec <-  50
+co.min.count.rel <- 100
+so.min.count.rel <- 100 #changed from 300, doesn't seem to be a really to be higher?
+#st.min.count.rel <-  50
+
+
+#fit the spas model
+spas.mat <- plyr::llply(spas.mat, function (x){
+  cat("Processing Species", x$Species, "and ", x$year, "\n")
+  # SPAS matrix has
+  # upper s x t = recoveries
+  # right s+1 column = number not recovered
+  # bottom t+1 row = number not tagged in recovered
+  spas.mat <- x$spas.mat
+  
+  s <- nrow(spas.mat) - 1
+  t <- ncol(spas.mat) - 1
+  
+  #browser()
+  # get rid of rows that have 0 releases
+  select <- apply(spas.mat,1,sum, na.rm=TRUE)>0
+  spas.red  <- spas.mat[select,]
+  # get rid of columns that are all 0
+  select <- apply(spas.red,2,sum, na.rm=TRUE)>0
+  spas.red  <- spas.red[,select]
+  
+  # recompute s and t
+  s.red <- nrow(spas.red)-1
+  t.red <- ncol(spas.red)-1
+  
+  #browser()
+  # pool columns until you get at least xxxx recoveries in a stratum
+  # we will will work from the outside in
+  col.pool <- 1:t.red
+  col.sum  <- colSums(spas.red)
+  left.last.col <- 1
+  left.cum.sum  <- 0
+  right.last.col <- t.red
+  right.cum.sum  <- 0
+  left <- 1
+  right <- t.red
+  if(x$Species == "CO")min.count <- co.min.count.rec
+  if(x$Species == "SK")min.count <- so.min.count.rec
+  #if(x$Species == "ST")min.count <- st.min.count.rec
+  while(left < right){
+    #if(year==7)browser()
+    col.pool[left] <- left.last.col
+    left.cum.sum <- left.cum.sum + col.sum[left]
+    if(left.cum.sum > min.count){
+      left.last.col <- left+1
+      left.cum.sum  <- 0
+    }
+    left <- left + 1
+    
+    col.pool[right] <- right.last.col
+    right.cum.sum <- right.cum.sum + col.sum[right]
+    if(right.cum.sum > min.count){
+      right.last.col <- right-1
+      right.cum.sum  <- 0
+    }
+    right <- right - 1
+  }
+  
+  # pool rows until you get at least xxx releases  in a stratum
+  # we will will work from the outside in
+  
+  row.pool <- 1:s.red
+  row.sum  <- rowSums(spas.red)
+  top.last.row <- 1
+  top.cum.sum  <- 0
+  bot.last.row <- s.red
+  bot.cum.sum  <- 0
+  top <- 1
+  bot <- s.red
+  if(x$Species == "CO")min.count <- co.min.count.rel
+  if(x$Species == "SK")min.count <- so.min.count.rel
+  #if(x$Species == "ST")min.count <- st.min.count.rel
+  #if(x$Species == "ST" & x$year==2017)browser()
+  while(top < bot){
+    row.pool[top] <- top.last.row
+    top.cum.sum <- top.cum.sum + row.sum[top]
+    if(top.cum.sum > min.count){
+      top.last.row <- top+1
+      top.cum.sum  <- 0
+    }
+    top <- top + 1
+    
+    row.pool[bot] <- bot.last.row
+    bot.cum.sum <- bot.cum.sum + row.sum[bot]
+    if(bot.cum.sum > min.count){
+      bot.last.row <- bot-1
+      bot.cum.sum  <- 0
+    }
+    bot <- bot - 1
+  }
+  
+  # check the total recaptures
+  if( sum(spas.mat[1:s, 1:t])<= 50){
+    row.pool[] <- 1
+  }
+  # special instructions for particular years where the automatic pooling did not work
+  # if(x$Species=="CO" & x$year==2012){
+  #     row.pool[7] <- 10  
+  # }
+  # if(x$Species=="CO" & x$year==2013){
+  #     row.pool[9] <- 11  
+  # }
+  # if(x$Species=="CO" & x$year==2014){
+  #     row.pool[4] <- 1  
+  # } 
+  # if(x$Species=="SK" & x$year==2013){
+  #     row.pool[5:9] <- 3
+  # }
+  
+  list(Species   = x$Species,
+       year      = x$year,
+       spas.mat  = x$spas.mat,
+       spas.red  = spas.red,
+       row.pool  = row.pool,
+       col.pool  = col.pool,
+       n.recaps  = sum(spas.mat[1:s, 1:t]))
+})
+
+
+# fit the spas models
+spas.mat <- plyr::llply(spas.mat, function (x){
+  cat("\n\n***** Starting SPAS fit for ", x$Species, "  ", x$year, "\n")
+  #browser()
+  spas.fit <- SPAS.fit.model(paste(x$Species, "-", x$year),
+                             x$spas.red,
+                             row.pool.in=x$row.pool,
+                             col.pool.in=x$col.pool,optMethod.control = list(maxit = 100000)
+  )
+  x$spas.fit <- spas.fit
+  x
+})
+
+
+
+
+
+# print the spas model results
+plyr::l_ply(spas.mat, function (x){
+  cat("\n\n***** Starting SPAS fit for ", x$Species, ' ' , x$year, "\n")
+  #browser()
+  SPAS.print.model(x$spas.fit)
+  #input <- readline(prompt="OK?")
+})
+
+
+# extract chapman and SPAS estimate of population size
+pp.spas <- plyr::ldply(spas.mat, function (x){
+  chapman    <- x$spas.fit$est$N.Chapman
+  chapman.se <- x$spas.fit$se $N.Chapman
+  spas    <- x$spas.fit$est$real$N
+  spas.se <- x$spas.fit$se$real$N
+  spas.final.s <- length(unique(x$spas.fit$input$row.pool.in))
+  spas.final.t <- length(unique(x$spas.fit$input$col.pool.in))
+  if(spas.se > 1000000){
+    spas    <- NA
+    spas.se <- NA
+    spas.final.s <- NA
+    spas.final.t <- NA
+  }
+  if(x$n.recaps <15){  # just too few to do any stratified estimator
+    spas    <- NA
+    spas.se <- NA
+    spas.final.s <- NA
+    spas.final.t <- NA
+  }
+  data.frame(Species=x$Species, 
+             year=x$year, 
+             chapman    = chapman, #this is chapman produced by SPAS
+             chapman.se = chapman.se,
+             spas=spas, 
+             spas.se=spas.se,
+             spas.final.s = spas.final.s,
+             spas.final.t = spas.final.t)
+})
+
 
 #### TBC Capture Histories ####
+
+#remove fish that were recaptured and harvested at the canyon:
+
+witset %>% 
+  filter(year %in% yr.select, Species %in% c("CO","SK"), Location_Code %in% "Canyon") %>% 
+  group_by(Species, year) %>% 
+  summarize(tot.R = length(which(TagStatus %in% "R")),
+            tot.A.AR.A2 = length(which(TagStatus %in% c("A","AR","A2"))),
+            tot.R.harvested = length(which(TagStatus %in% "R" & Harvested %in% T)))
+
+witset <- witset %>% #for all years and species
+  mutate(remove = ifelse(Location_Code %in% "Canyon"& Harvested %in% T & TagStatus %in% "R",T,remove)) %>% 
+  filter(remove %in% F)
+
+# This action was suggested by D. Hankin but not by C Schwarz. Check if this is correct?
+
+
+
+
 
 # first limit witset to coho in years where TBC data is present
 witset.red <- witset %>% 
@@ -2076,7 +2151,6 @@ t.cap.hist <- plyr::ddply(t.witset, c("Species","year","myTagNumber"), function(
   date2 <- as_date(NA)
   date3 <- as_date(NA)
   
-  #if(x$Species[1] %in% c("SK","ST","CH"))stop("This species not supported for Toboggan Creek")
   if(!is.na(x$myTagNumber[1])){  # applied in campground or recaptured (from those released) on canyon or t.creek
     #browser()
     freq <- 1
@@ -2110,7 +2184,7 @@ t.cap.hist <- plyr::ddply(t.witset, c("Species","year","myTagNumber"), function(
 t.cap.hist <- t.cap.hist[ t.cap.hist$hist != "...",]
 
 t.cap.hist %>% 
-  filter(hist %in% "000")
+  filter(hist %in% c("000","001"))
 
 # now to compute the total number of unmarked fish seen at location 2 and 3
 # for location 3, we need to look at the t.markedunmarked 
@@ -2121,7 +2195,7 @@ t.unmarked <- plyr::ddply(t.witset, c("Species","year","myTagNumber"), function(
   #campground:
   t.unmarked.1 <- 0
   #Canyon:
-  select <- x$TagStatus %in% c(NA) & x$Location_Code=="Canyon" #should exclude harvested?
+  select <- x$TagStatus %in% c("NA") & x$Location_Code=="Canyon" #changed from NA to "NA"
   t.unmarked.2 <- sum(select)
   data.frame(t.unmarked.1=t.unmarked.1,
              t.unmarked.2=t.unmarked.2)
@@ -2141,34 +2215,89 @@ t.markedunmarked.sum$t.unmarked.3 <- t.markedunmarked.sum$total.coho - t.markedu
 t.unmarked <- merge(t.unmarked, t.markedunmarked.sum[,c("Species","year","t.unmarked.3")])
 #*** NOTE: missing tag numbers were just removed like they didn't exist *** ###  
 
-#compare to tobog data (troubleshooting):
-# tobog %>% 
-#   filter(year %in% yr.select, species %in% "CO", is.na(recap_tag_number)) %>% 
-#   group_by(year) %>% 
-#   summarize(tot.no.tagnum = sum(total))
-# 
-# t.unmarked
+
+# Status Quo estimator ####
+
+# #KP's basic Petersen (with Chapman modifier) 
+# using all tagged fish, with a combination of 
+# tag status and EITHER col or number and a caudal punch
+#NOTE: we need to use the individual IDs for the in-canyon estimate
+#because otherwise the recaps could come from either location!
+
+# could modify to see if we can use caudal punch for origin - negative, checked this out 
+# and there are too many gaps in data 
+
+#Applied tags at Campground and Canyon
+applied.witset <- witset %>%
+  filter(TagStatus %in% c("A","A2")) %>% #not filtering for tag number, just status
+  filter(year %in% yr.select, Species %in% c("CO","SK")) %>%
+  select(year, Sample_Date, Location_Code, Species,TagStatus,
+         AppliedColor, AppliedTagNumber,myTagColor, myTagNumber,
+         ForkLength, Sex, SYT)
+
+m1 <- applied.witset %>%  
+  group_by( Species,year) %>% 
+  summarize(m1 = length(Species)) %>% 
+  #this adjusts for tag retention
+  mutate(m1 = ifelse(Species %in% "CO"& year <= 2022,
+                      m1*filter(tag.loss.df, year%in%2022)$tag.retention,
+                      ifelse(Species%in% "CO"& year %in% 2023,
+                             m1*filter(tag.loss.df, year%in%2023)$tag.retention,
+                             ifelse(Species%in% "CO"& year %in% 2024,
+                                    m1*filter(tag.loss.df, year%in%2024)$tag.retention, 
+                                    ifelse(Species%in% "SK",m1*SK.tag.retention, m1)))))
+
+recap.tobog <- tobog %>% 
+  filter(species %in% "CO", year %in% yr.select,
+         !is.na(recap_tag_colour)|!is.na(recap_tag_number))
+
+m2CO <- recap.tobog %>% 
+  group_by(year) %>% 
+  summarize(m2 = sum(total)) %>% 
+  mutate(Species = "CO")
+
+m2 <- n.counts %>% 
+  select(year, Species, m2 = nanika.tags) %>% 
+  rbind(m2CO)  
+  
+  
+
+
+unmarked.tobog <- tobog %>% 
+  filter(species %in% "CO", year %in% yr.select,
+         is.na(recap_tag_colour)&is.na(recap_tag_number))
+
+n2CO <- unmarked.tobog %>% 
+  group_by(year) %>% 
+  summarize(n2 = sum(total)) %>% 
+  mutate(Species = "CO")
+
+n2 <- n.counts %>% 
+  select(year, Species, n2 = nanika.counted) %>% 
+  rbind(n2CO) %>% 
+  left_join(m1) %>% 
+  left_join(m2)
+
+LP.statusquo <- n2 %>% 
+  mutate(LP = recapr::NChapman(n1 = m1, n2 = n2, m2 = m2),
+         se = recapr::seChapman(n1 = m1, n2 = n2, m2 = m2),
+         RSE = se/LP,
+         n2 = n2) %>% 
+  select(c(year, Species, m1, n2, m2, LP, se, RSE))
+LP.statusquo
 
 
 
-# assess the total marked removal from camp to canyon per yr
 
-witset %>% 
-  filter(year %in% yr.select, Species %in% c("CO","SK"), Location_Code %in% "Canyon") %>% 
-  group_by(Species, year) %>% 
-  summarize(tot.R = length(which(TagStatus %in% "R")),
-            tot.A.AR.A2 = length(which(TagStatus %in% c("A","AR","A2"))),
-            tot.R.harvested = length(which(TagStatus %in% "R" & Harvested %in% T)))
 
-# likely 2023 SK tags were more reported by fisherman to crew rather than the morts being from the crew
-# in that case we just remove them, yes?
 
 
 
 
 #### REPORTING ####
-# From other script- integrate
+
 ##### effort and catch summary table ####
+
 yr.select 
 
 effort.table <- witset %>% 
@@ -2201,43 +2330,43 @@ daily.catch <- witset %>%
 
 #overall trends in catch per day
 
-plot.COperday.loess <- ggplot(data = effort.table)+
-  geom_point(aes(x=year, y=totCO/ndays, col=Location_Code, size=ndays), alpha=0.50)+
-  geom_smooth(aes(x=year, y=totCO/ndays, col=Location_Code),method = "loess",se = F)+
-  labs(x= "", y="Ave. Coho per day", title="A. Coho", col="", size="#days fished")+
-  scale_x_continuous(breaks = yr.select)+
-  theme(legend.position = "none")
-plot.COperday.loess
-
-plot.SKperday.loess <- ggplot(data = effort.table)+
-  geom_point(aes(x=year, y=totSK/ndays, col=Location_Code, size=ndays), alpha=0.50)+
-  geom_smooth(aes(x=year, y=totSK/ndays, col=Location_Code),method = "loess",se = F)+
-  labs(x= "", y="Ave. Sockeye per day", title="B. Sockeye", col="", size="#days fished")+
-  scale_x_continuous(breaks = yr.select)+
-  theme(legend.position = "none")
-plot.SKperday.loess
-
-plot.CHperday.loess <- ggplot(data = effort.table)+
-  geom_point(aes(x=year, y=totCH/ndays, col=Location_Code, size=ndays), alpha=0.50)+
-  geom_smooth(aes(x=year, y=totCH/ndays, col=Location_Code),method = "loess", se=F)+
-  labs(y="Ave. Chinook per day", col="Location", title="C. Chinook",col="", size="#days fished")+
-  scale_x_continuous(breaks = yr.select)+
-  theme(legend.position = "bottom")
-plot.CHperday.loess
-
-plot.catchperday <- arrangeGrob(plot.COperday.loess, plot.SKperday.loess, 
-                                plot.CHperday.loess)
-plot(plot.catchperday)
-
-#statistics - trend in catch/day?
-
-(sum.COglm <- summary(glm(data = effort.table, formula=totCO ~ year+Location_Code,
-                          family = "poisson")))
-(sum.SKglm <- summary(glm(data = effort.table, formula=totSK ~ year+Location_Code,
-                          family = "poisson")))
-summary(glm(data = effort.table[effort.table$year >=2017,], formula=totCH ~ year+Location_Code,
-            family = "poisson"))
-
+# plot.COperday.loess <- ggplot(data = effort.table)+
+#   geom_point(aes(x=year, y=totCO/ndays, col=Location_Code, size=ndays), alpha=0.50)+
+#   geom_smooth(aes(x=year, y=totCO/ndays, col=Location_Code),method = "loess",se = F)+
+#   labs(x= "", y="Ave. Coho per day", title="A. Coho", col="", size="#days fished")+
+#   scale_x_continuous(breaks = yr.select)+
+#   theme(legend.position = "none")
+# plot.COperday.loess
+# 
+# plot.SKperday.loess <- ggplot(data = effort.table)+
+#   geom_point(aes(x=year, y=totSK/ndays, col=Location_Code, size=ndays), alpha=0.50)+
+#   geom_smooth(aes(x=year, y=totSK/ndays, col=Location_Code),method = "loess",se = F)+
+#   labs(x= "", y="Ave. Sockeye per day", title="B. Sockeye", col="", size="#days fished")+
+#   scale_x_continuous(breaks = yr.select)+
+#   theme(legend.position = "none")
+# plot.SKperday.loess
+# 
+# plot.CHperday.loess <- ggplot(data = effort.table)+
+#   geom_point(aes(x=year, y=totCH/ndays, col=Location_Code, size=ndays), alpha=0.50)+
+#   geom_smooth(aes(x=year, y=totCH/ndays, col=Location_Code),method = "loess", se=F)+
+#   labs(y="Ave. Chinook per day", col="Location", title="C. Chinook",col="", size="#days fished")+
+#   scale_x_continuous(breaks = yr.select)+
+#   theme(legend.position = "bottom")
+# plot.CHperday.loess
+# 
+# plot.catchperday <- arrangeGrob(plot.COperday.loess, plot.SKperday.loess, 
+#                                 plot.CHperday.loess)
+# plot(plot.catchperday)
+# 
+# #statistics - trend in catch/day?
+# 
+# (sum.COglm <- summary(glm(data = effort.table, formula=totCO ~ year+Location_Code,
+#                           family = "poisson")))
+# (sum.SKglm <- summary(glm(data = effort.table, formula=totSK ~ year+Location_Code,
+#                           family = "poisson")))
+# summary(glm(data = effort.table[effort.table$year >=2017,], formula=totCH ~ year+Location_Code,
+#             family = "poisson"))
+# 
 
 
 
@@ -2256,9 +2385,6 @@ summary(glm(data = effort.table[effort.table$year >=2017,], formula=totCH ~ year
                                       ifelse(tag.harvest %in% "Yes.FALSE", "Tagged",NA)))) %>% 
    filter(!is.na(Tag.Harvest)) %>% #there were three NAs that were both tagged and harvested, just exclude these
    arrange(Species, year,Location_Code, Harvested))
-
-unique(sizes$TagStatus)
-
 
 plot.forklengthallsp <- ggplot(sizes)+
   geom_boxplot(aes(x=ForkLength, fill=Tag.Harvest), varwidth = T)+
@@ -2285,7 +2411,7 @@ sizes.CO.df <- sizes %>%
 #note that TBC only really started measuring FL consistently in 2023
 
 witset %>% 
-  filter(Species %in% "CO", year %in% 2023:2024, Location_Code %in% "Campground") %>% 
+  filter(Species %in% "CO", year %in% 2023:2026, Location_Code %in% "Campground") %>% 
   group_by(year) %>% 
   summarize(total.measured=n(),
             min = min(ForkLength, na.rm=T)*10,
@@ -2301,7 +2427,7 @@ witset %>%
             mn = mean(ForkLength, na.rm=T)*10,
             perc.under.45 = length(which(ForkLength < 45))/n()*100)
 tobog %>% 
-  filter(species %in% "CO", year %in% 2023:2024) %>% 
+  filter(species %in% "CO", year %in% 2023:2026) %>% 
   group_by(year) %>% 
   summarize(total.measured = length(!is.na(fork_length_mm)),
             min= min(fork_length_mm, na.rm=T),
@@ -2311,7 +2437,7 @@ tobog %>%
 
 
 plot.camp.FL.CO <- ggplot()+
-  geom_histogram(data=witset[witset$year %in% 2023:2024 & 
+  geom_histogram(data=witset[witset$year %in% 2023:2026 & 
                                     witset$Species %in% "CO"&
                                     witset$Location_Code %in% "Campground",],
                  aes(x=ForkLength*10, fill=as.factor(year)),binwidth = 25, position="stack")+
@@ -2319,7 +2445,7 @@ plot.camp.FL.CO <- ggplot()+
   theme(legend.position="none")+
   labs(title="camp CO")
 plot.canyon.FL.CO <- ggplot()+
-  geom_histogram(data=witset[witset$year %in% 2023:2024 & 
+  geom_histogram(data=witset[witset$year %in% 2023:2026 & 
                                     witset$Species %in% "CO"&
                                     witset$Location_Code %in% "Canyon",],
                  aes(x=ForkLength*10, fill=as.factor(year)),binwidth = 25,position="stack")+
@@ -2327,7 +2453,7 @@ plot.canyon.FL.CO <- ggplot()+
   theme(legend.position="none")+
   labs(title="canyon CO")
 plot.TBC.FL.CO <- ggplot()+
-  geom_histogram(data=tobog[tobog$species %in% "CO"&tobog$year %in%2023:2024,],
+  geom_histogram(data=tobog[tobog$species %in% "CO"&tobog$year %in%2023:2026,],
                  aes(x=fork_length_mm, fill=as.factor(year)), binwidth=25,position="stack")+
   scale_x_continuous(limits = c(250,850),breaks = seq(250,850,50))+
   theme(legend.position="bottom")+
@@ -2336,7 +2462,7 @@ plot.TBC.FL.CO <- ggplot()+
 plot(arrangeGrob(plot.camp.FL.CO, plot.canyon.FL.CO, plot.TBC.FL.CO))
 
 plot.camp.FL.CO.tagged <- ggplot()+
-  geom_histogram(data=witset[witset$year %in% 2023:2024 & 
+  geom_histogram(data=witset[witset$year %in% 2023:2026 & 
                                witset$Species %in% "CO"&
                                witset$Location_Code %in% "Campground"&
                                witset$TagStatus %in% c("A","A2"),],
@@ -2345,7 +2471,7 @@ plot.camp.FL.CO.tagged <- ggplot()+
   theme(legend.position="none")+
   labs(title="camp CO")
 plot.canyon.FL.CO.tagged <- ggplot()+
-  geom_histogram(data=witset[witset$year %in% 2023:2024 & 
+  geom_histogram(data=witset[witset$year %in% 2023:2026 & 
                                witset$Species %in% "CO"&
                                witset$Location_Code %in% "Canyon"&
                                witset$TagStatus %in% c("A","A2"),],
@@ -2509,37 +2635,47 @@ plot.forklengthCH
 library(tidyhydat)
 #download_hydat()
 
-## NEED TO DOWNLOAD AN UPDATED VERSION OF THIS CSV-done
-bulkley.flow.realtime <- read_csv("08EE005_QR_20240117T2200.csv", skip = 10,
+## NEED TO DOWNLOAD AN UPDATED VERSION OF THIS CSV FOR REAL TIME
+# https://wateroffice.ec.gc.ca/report/real_time_e.html?stn=08EE005
+bulkley.flow.realtime <- read_csv("08EE005_QR_20250307T0007.csv", skip = 10,
                                   col_names = c("Date","Parameter","Value",
-                                                "Approval","Qualifier"),
-                                  col_types = list("Date"= col_datetime(format=""))) %>% 
-  mutate(datetime = Date, Date = as_date(datetime), Parameter = "Flow", 
+                                                "Approval","Qualifier")) %>% #,
+                                  #col_types = list("Date"= col_datetime(format=""))) %>% 
+  mutate(datetime = dmy_hm(Date), Date = as_date(datetime), Parameter = "Flow", 
          STATION_NUMBER = "08EE005",Symbol=NA) %>%
   group_by(STATION_NUMBER, Date, Parameter) %>% 
   summarize(Value = mean(Value, na.rm=T)) %>% 
   mutate(Symbol = NA)
-
+range(bulkley.flow.realtime$Date)
 
 
 bulkley.flow.raw <- hy_daily_flows(station_number = "08EE005") %>% 
   rbind(bulkley.flow.realtime)%>% 
   mutate(year = year(Date),yday = yday(Date), 
+         fake.date=as_date(yday, origin = ymd("2025-01-01"))) 
+range(bulkley.flow.raw$Date)
+
+# water levels:
+
+bulkley.lvl.realtime <- read_csv("08EE005_HG_20250307T0008.csv", skip = 10,
+                                  col_names = c("Date","Parameter","Value",
+                                                "Approval","Qualifier"),
+                                  col_types = list("Date"= col_datetime(format=""))) %>% 
+  mutate(datetime = Date, Date = as_date(datetime), Parameter = "Level", 
+         STATION_NUMBER = "08EE005",Symbol=NA) %>%
+  group_by(STATION_NUMBER, Date, Parameter) %>% 
+  summarize(Value = mean(Value, na.rm=T)) %>% 
+  mutate(Symbol = NA)
+
+bulkley.lvl.raw <- hy_daily_levels(station_number = "08EE005") %>% 
+  rbind(bulkley.lvl.realtime)%>% 
+  mutate(year = year(Date),yday = yday(Date), 
          fake.date=as_date(yday, origin = ymd("2023-01-01"))) 
+
+
 
 #this station seems to have been non-operational before 2008 so we can't really 
 # do much in the way of comparison by decade
-
-# ave.bulkley.flow <- bulkley.flow.raw %>% 
-#   filter(year %in% 1991:2021) %>% 
-#   mutate(decade = ifelse(year %in% 1991:2000, "1991:2000",
-#                          ifelse(year %in% 2001:2010, "2001:2010", "2011:2021"))) %>% 
-#   group_by(decade, fake.date) %>% 
-#   summarize(ave.daily = mean(Value, na.rm=T), sd.daily = sd(Value, na.rm=T)) %>% 
-#   mutate(lower.sd = ifelse(ave.daily-sd.daily<0, 0, ave.daily-sd.daily),
-#          upper.sd = ave.daily+sd.daily)
-# ave.bulkley.flow
-
 
 ave.bulkley.flow <- bulkley.flow.raw %>%
   filter(year %in% yr.select) %>%
@@ -2554,9 +2690,14 @@ ggplot()+
               aes(x=fake.date, ymin=lower.sd, ymax=upper.sd),alpha=.5)
 
 bulkley.flow <- bulkley.flow.raw %>% 
-  filter(Date %in% seq(ymd("2018-01-01"),ymd("2023-12-31"),1)) %>% 
-  filter(fake.date >= ymd("2023-07-01")& fake.date < ymd("2023-11-01"))
+  filter(Date %in% seq(ymd("2019-01-01"),ymd("2025-12-31"),1)) %>% 
+  filter(fake.date >= ymd("2025-07-01")& fake.date < ymd("2025-11-01")) %>% 
+  mutate(flood = ifelse(Value >=300, Value, NA))
 
+
+bulkley.lvl <- bulkley.lvl.raw %>% 
+  filter(Date %in% seq(ymd("2019-01-01"),ymd("2024-12-31"),1)) %>% 
+  filter(fake.date >= ymd("2023-07-01")& fake.date < ymd("2023-11-01"))
 
 plot.bulkley.flow <- ggplot(bulkley.flow)+
   geom_line(aes(x=fake.date, y=Value, col=as_factor(year)), linewidth=1.5)+
@@ -2570,7 +2711,7 @@ plot.bulkley.flow
 plot.bulkley.start <- ggplot()+
   geom_ribbon(data=ave.bulkley.flow, 
               aes(x=fake.date, ymin=lower.sd, ymax=upper.sd),alpha=.5)+
-  geom_line(data = bulkley.flow, aes(x=fake.date, y=Value), size=1)+
+  geom_line(data = bulkley.flow, aes(x=fake.date, y=Value), linewidth=1)+
   geom_vline(data = effort.table, 
              aes(xintercept = first.fake.date, col=Location_Code, 
                  linetype = Location_Code), 
@@ -2584,7 +2725,7 @@ plot.bulkley.start <- ggplot()+
   labs(x="Date", y="Discharge (m^3/s, station 08EE005)", col="Location",
        linetype="Location")+
   scale_x_date(date_breaks = "2 weeks", date_labels = "%b-%d", 
-               limits = c(ymd("2023-07-01"),ymd("2023-10-31")))+
+               limits = c(ymd("2025-07-01"),ymd("2025-10-31")))+
   theme(axis.text.x = element_text(angle=45, hjust=1),
         legend.position = "bottom")
 plot.bulkley.start
@@ -2595,22 +2736,40 @@ plot.bulkley.start
 # caught per day by flow
 
 witset <- witset %>% 
-  mutate(fake.date = as_date(yday(Sample_Date), origin=ymd("2023-01-01")))
+  mutate(fake.date = as_date(yday(Sample_Date), origin=ymd("2025-01-01")))
 
 #darker line for hydrograph is above 300 cms, which is about 3.9 m at EC station
 
-plot.timing.flow <- ggplot(witset[which(witset$year %in% yr.select),])+
+plot.timing.flow <- ggplot(witset[which(witset$year %in% yr.select&witset$Species %in% c("CO","SK")),])+
   geom_histogram(aes(x=fake.date, fill=Species),binwidth = 1)+
   geom_line(data = bulkley.flow, aes(x=fake.date, y=Value), alpha = 0.25, size=1)+
-  geom_line(data = bulkley.flow[bulkley.flow$Value >= 300,], aes(x=fake.date, y=Value), alpha = 0.75, size=1)+
+  geom_line(data = bulkley.flow, aes(x=fake.date, y=flood), alpha = 0.75, size=1)+
   facet_wrap(~year)+
   scale_x_date(date_breaks = "2 weeks", date_labels = "%b-%d", 
-               limits = c(ymd("2023-07-02"),ymd("2023-10-20")))+
+               limits = c(ymd("2025-07-02"),ymd("2025-10-20")))+
+  scale_y_continuous(name = "# fish caught", sec.axis = sec_axis(transform = ~.*1,name="Discharge (cms)"))+
+  theme_bw()+
   theme(axis.text.x = element_text(angle=45, hjust=1),
         legend.position = "bottom",
         legend.direction = "horizontal")+
   labs(x="",y="# fish caught")
 plot.timing.flow
+
+ggsave(plot=plot.timing.flow, filename = "plot.timing.flow.png", width=8, height=6)
+
+# plot.timing.level <- ggplot(witset[which(witset$year %in% yr.select&witset$Species %in% c("CO","SK")),])+
+#   geom_histogram(aes(x=fake.date, fill=Species),binwidth = 1)+
+#   geom_line(data = bulkley.lvl, aes(x=fake.date, y=Value*50), alpha = 0.25, size=1)+
+#   geom_point(data = bulkley.lvl[bulkley.lvl$Value >= 3.9,], aes(x=fake.date, y=Value*50), alpha = 0.75, size=1)+
+#   facet_wrap(~year)+
+#   scale_x_date(date_breaks = "2 weeks", date_labels = "%b-%d", 
+#                limits = c(ymd("2023-07-02"),ymd("2023-10-20")))+
+#   scale_y_continuous(name = "# fish caught", sec.axis = sec_axis(transform = ~./50,name="water level (m)"))+
+#   theme(axis.text.x = element_text(angle=45, hjust=1),
+#         legend.position = "bottom",
+#         legend.direction = "horizontal")+
+#   labs(x="",y="# fish caught")
+# plot.timing.level
 
 # ggsave(plot=plot.timing.flow, filename="plot.timing.flow.png", height = 6, 
 #        width=6.5, device = "png")
@@ -2649,17 +2808,17 @@ ggplot(temp_08EC005)+
                date_breaks = "1 week")+
   facet_wrap(~year)
 
-plot.temps.2023 <- ggplot(temp_08EC005.raw)+
-  geom_line(aes(x=datetime, y=Value), col="blue")+
-  geom_point(data = temp_08EC005.raw.over18, aes(x=datetime, y=Value), col="red")+
-  geom_hline(aes(yintercept = 18), linetype="dotted")+
-  scale_y_continuous(limits = c(5,20), breaks = seq(0,20,1))+
-  scale_x_datetime(limits = c(ymd_hm("2023-07-22 00:00"),ymd_hm("2023-09-30 00:00")),
-                   date_breaks = "1 week", date_labels = "%b-%d")+
-  theme(axis.text.x = element_text(hjust=1, angle=45))+
-  labs(x="Date",y="Water Temperature (deg. C)")+
-  facet_wrap(~year)
-plot.temps.2023
+# plot.temps.2023 <- ggplot(temp_08EC005.raw)+
+#   geom_line(aes(x=datetime, y=Value), col="blue")+
+#   geom_point(data = temp_08EC005.raw.over18, aes(x=datetime, y=Value), col="red")+
+#   geom_hline(aes(yintercept = 18), linetype="dotted")+
+#   scale_y_continuous(limits = c(5,20), breaks = seq(0,20,1))+
+#   scale_x_datetime(limits = c(ymd_hm("2023-07-22 00:00"),ymd_hm("2023-09-30 00:00")),
+#                    date_breaks = "1 week", date_labels = "%b-%d")+
+#   theme(axis.text.x = element_text(hjust=1, angle=45))+
+#   labs(x="Date",y="Water Temperature (deg. C)")+
+#   facet_wrap(~year)
+# plot.temps.2023
 
 # ggsave(plot= plot.temps.2023, filename = "plot.temps.2023.png", 
 #        width = 8, height = 6)
@@ -2667,23 +2826,24 @@ plot.temps.2023
 #### Tyee-Witset-Toboggan Run timing ####
 
 #tyee
-tyee.CO <- readxl::read_excel("Skeena_Tyee_Indicies_56_23.xlsx", sheet="coho2018-2023") %>% 
-  pivot_longer(-c("MONTH","DAY"),names_to="YEAR",values_to = "daily.index") %>% 
+tyee.CO <- readxl::read_excel("./data/Skeena_Tyee_Indicies_56_24.xlsx", sheet="coho2018-2024") %>%
+  pivot_longer(-c("MONTH","DAY"),names_to="YEAR",values_to = "daily.index") %>%
   mutate(yearF = as.factor(YEAR),
          year = as.numeric(YEAR),
-         date=ymd(paste(YEAR,MONTH,DAY)), 
+         date=ymd(paste(YEAR,MONTH,DAY)),
          yday = yday(date),
          fake.date=ymd(paste("2023",MONTH,DAY)),
-         location = "tyee") %>%  
+         location = "tyee") %>%
+  filter(year %in% yr.select) %>% 
   arrange(date)
 
-tyee.COsum <- tyee.CO %>% 
-  group_by(yearF) %>% 
-  summarise(total.index = sum(daily.index, na.rm=T)) %>% 
+tyee.COsum <- tyee.CO %>%
+  group_by(yearF) %>%
+  summarise(total.index = sum(daily.index, na.rm=T)) %>%
   ungroup()
 
-tyee.CO.daily <- tyee.CO %>% 
-  left_join(tyee.COsum, by="yearF") %>% 
+tyee.CO.daily <- tyee.CO %>%
+  left_join(tyee.COsum, by="yearF") %>%
   mutate(daily.prop = daily.index/total.index)
 
 ggplot(tyee.CO.daily)+
@@ -2700,10 +2860,22 @@ plot.tyee.CO
 
 # toboggan
 
-tobog.yrly <- tobog %>%
-  filter(species %in% "CO", year %in% yr.select) %>%
-  group_by(year) %>%
-  summarize(total.count = sum(total))
+# get data from yearly summaries for total estimate:
+
+tobog.yearly.sum 
+
+tobog.yrly <- tobog.yearly.sum %>%
+  filter(Year %in% yr.select) %>%
+  select(Year,TotalFenceCount,`EstimateFrom/ToRW`)
+
+plot.tobog.CO <- ggplot(tobog.yrly)+
+  geom_point(aes(x=Year, y=`EstimateFrom/ToRW`))+
+  geom_line(aes(x=Year, y=`EstimateFrom/ToRW`))+
+  labs(y="Toboggan Creek Estimated Escapement")
+plot.tobog.CO
+
+
+#look at catch timing between all programs
 
 tobog.daily <- tobog %>% 
   filter(species %in% "CO", year %in% yr.select) %>% 
@@ -2711,8 +2883,8 @@ tobog.daily <- tobog %>%
   group_by(year, date, yday) %>% 
   summarize(daily.count = sum(total)) %>%
   ungroup() %>% 
-  left_join(tobog.yrly, by="year") %>% 
-  mutate(location = "toboggan",daily.prop = daily.count/total.count)
+  left_join(tobog.yrly, by=c("year"="Year")) %>% 
+  mutate(location = "toboggan",daily.prop = daily.count/TotalFenceCount)
 tobog.daily
 
 # witset
@@ -2738,47 +2910,42 @@ daily.catch.CO <- tobog.daily %>%
   plyr::rbind.fill(witset.daily.CO)
 
 ggplot(daily.catch.CO)+
-  geom_line(aes(x=yday, y=daily.prop, col=location))+
-  scale_x_continuous(breaks=seq(plyr::round_any(min(daily.catch.CO$yday),10),
-                                max(daily.catch.CO$yday),20))+
-  facet_wrap(~year, scales="free_y")
-ggplot(daily.catch.CO)+
   geom_bar(aes(x=yday, y=daily.prop, fill=location), stat = "identity")+
-  scale_x_continuous(breaks=seq(plyr::round_any(min(daily.catch.CO$yday),10),
-                                max(daily.catch.CO$yday),20))+
+#  scale_x_continuous(breaks=seq(plyr::round_any(min(daily.catch.CO$yday),10),
+ #                               max(daily.catch.CO$yday),20))+
   facet_wrap(~year)
 
 
 # # OLD REQUESTS/ANALYSIS ####
 # 
 # 
-health <- witset.raw %>%
-  mutate(year = year(Sample_Date)) %>%
-  group_by(Species, year) %>%
-  summarize(scale.loss = length(which(Scale.loss %in% TRUE)),
-            bite.marks = length(which(bite.marks %in% TRUE)),
-            net.marks = length(which(Net.marks %in% TRUE)),
-            bleeding.gills = length(which(Bleeding.gills %in% TRUE)),
-            cyst= length(which(Cyst %in% TRUE)),
-            torn.tails = length(which(Torn.tail %in% TRUE)),
-            torn.fin = length(which(Torn.fin %in% TRUE)),
-            fungus = length(which(Fungus %in% TRUE)),
-            sea.lice = length(which(sea.lice %in% TRUE)),
-            tot.species = length(Species)) %>%
-  arrange(year, Species)
-names(health)
-
-health.yr <- health %>% 
-  group_by(year) %>% 
-  summarize(prop.sea.lice = sum(sea.lice)/sum(tot.species), 
-            prop.scale.loss = sum(scale.loss)/sum(tot.species),
-            prop.net.marks = sum(net.marks)/sum(tot.species)) %>% 
-  pivot_longer(!year, names_to = "health.note", values_to = "prop")
-
-ggplot(health.yr)+
-  geom_line(aes(x=year, y=prop, col=health.note))+
-  scale_x_continuous(breaks = seq(min(health$year),max(health$year),1))
-  
+# health <- witset.raw %>%
+#   mutate(year = year(Sample_Date)) %>%
+#   group_by(Species, year) %>%
+#   summarize(scale.loss = length(which(Scale.loss %in% TRUE)),
+#             bite.marks = length(which(bite.marks %in% TRUE)),
+#             net.marks = length(which(Net.marks %in% TRUE)),
+#             bleeding.gills = length(which(Bleeding.gills %in% TRUE)),
+#             cyst= length(which(Cyst %in% TRUE)),
+#             torn.tails = length(which(Torn.tail %in% TRUE)),
+#             torn.fin = length(which(Torn.fin %in% TRUE)),
+#             fungus = length(which(Fungus %in% TRUE)),
+#             sea.lice = length(which(sea.lice %in% TRUE)),
+#             tot.species = length(Species)) %>%
+#   arrange(year, Species)
+# names(health)
+# 
+# health.yr <- health %>% 
+#   group_by(year) %>% 
+#   summarize(prop.sea.lice = sum(sea.lice)/sum(tot.species), 
+#             prop.scale.loss = sum(scale.loss)/sum(tot.species),
+#             prop.net.marks = sum(net.marks)/sum(tot.species)) %>% 
+#   pivot_longer(!year, names_to = "health.note", values_to = "prop")
+# 
+# ggplot(health.yr)+
+#   geom_line(aes(x=year, y=prop, col=health.note))+
+#   scale_x_continuous(breaks = seq(min(health$year),max(health$year),1))
+#   
 
 #write_csv(health, "health.csv")
 
@@ -2878,86 +3045,110 @@ ggplot(health.yr)+
 # write.csv(sk.col, "sk.col.csv", row.names = F)
 
 #PSR- timing of run in year
-
-yr.select
-
-theme_witset <- function(base_size = 18) {
-  theme_bw(base_size = base_size) %+replace%
-    theme(
-      # L'ensemble de la figure
-      plot.title = element_text(size = rel(1), face = "bold", margin = margin(0,0,5,0), hjust = 0),
-      # Zone où se situe le graphique
-      panel.grid.minor = element_blank(),
-      panel.border = element_blank(),
-      # Les axes
-      axis.title = element_text(size = rel(0.85), face = "bold"),
-      axis.text.x = element_text(size = rel(0.80), face = "bold",
-                                 angle=60, hjust = 1, vjust=1),
-      axis.text.y = element_text(size = rel(0.80), face = "bold"),
-      axis.line = element_line(color = "black", arrow = arrow(length = unit(0.3, "lines"), type = "closed")),
-      # La légende
-      legend.position = c(.9, .9),
-      legend.title = element_text(size = rel(0.85), face = "bold"),
-      legend.text = element_text(size = rel(0.70), face = "bold"),
-      legend.key = element_rect(fill = "transparent", colour = NA),
-      legend.key.size = unit(1.5, "lines"),
-      legend.background = element_rect(fill = "transparent", colour = NA),
-      # Les étiquettes dans le cas d'un facetting
-      strip.background = element_rect(fill = "#17252D", color = "#17252D"),
-      strip.text = element_text(size = rel(0.85), face = "bold", color = "white", margin = margin(5,0,5,0))
-    )
-}
-
-annual.totals.CO <- witset.daily.CO %>%
-  group_by(year) %>%
-  summarize(total.annual.catch = sum(daily.count))
-
-annual.totals.SK <- witset.daily %>%
-  filter(Species %in% "SK") %>% 
-  group_by(year) %>%
-  summarize(total.annual.catch = sum(total.daily))
-
-plot.SK.timing <- ggplot(witset.daily[witset.daily$Species %in% "SK",])+
-  # geom_line(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
-  #           linewidth = 1.25)+
-  geom_bar(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
-           stat="identity")+
-  geom_text(data = annual.totals.SK,
-            aes(x=ymd("2024-09-15"),y=500,
-                label = paste0("total catch = ",total.annual.catch)),
-            fontface = "bold")+
-  facet_wrap(~year)+
-  scale_x_date(date_breaks = "2 weeks",date_labels = "%b-%d")+
-  theme_witset()+
-  theme(axis.text.x = element_text(angle=45, hjust=1))+
-  labs(x="Date",y="Daily Catch of Sockeye",title="Daily Catch of Sockeye Campground+Canyon")
-plot.SK.timing
-# ggsave(plot = plot.SK.timing, filename = "plot.SK.timing19-24.png",device = "png",
-#        width = 10, height = 5)
-
-plot.CO.timing <- ggplot(witset.daily[witset.daily$Species %in% "CO",])+
-  # geom_line(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
-  #           linewidth = 1.25)+
-  geom_bar(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
-            stat="identity")+
-  geom_text(data = annual.totals.CO,
-            aes(x=ymd("2024-08-05"),y=300,
-                label = paste0("total             \ncatch = ",total.annual.catch)),
-            fontface = "bold")+
-  facet_wrap(~year)+
-  scale_x_date(date_breaks = "2 weeks",date_labels = "%b-%d")+
-  theme_witset()+
-  theme(axis.text.x = element_text(angle=45, hjust=1))+
-  labs(x="Date",y="Daily Catch of Coho",title="Daily Catch of Coho Campground+Canyon")
-plot.CO.timing
-# ggsave(plot = plot.CO.timing, filename = "plot.CO.timing19-24.png",device = "png",
-#        width = 10, height = 5)
-
 # 
-# ggplot(witset.daily[witset.daily$Species %in% "CH",])+
-#   geom_line(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2023-01-01")), y=total.daily))+
+# yr.select
+# 
+# theme_witset <- function(base_size = 18) {
+#   theme_bw(base_size = base_size) %+replace%
+#     theme(
+#       # L'ensemble de la figure
+#       plot.title = element_text(size = rel(1), face = "bold", margin = margin(0,0,5,0), hjust = 0),
+#       # Zone où se situe le graphique
+#       panel.grid.minor = element_blank(),
+#       panel.border = element_blank(),
+#       # Les axes
+#       axis.title = element_text(size = rel(0.85), face = "bold"),
+#       axis.text.x = element_text(size = rel(0.80), face = "bold",
+#                                  angle=60, hjust = 1, vjust=1),
+#       axis.text.y = element_text(size = rel(0.80), face = "bold"),
+#       axis.line = element_line(color = "black", arrow = arrow(length = unit(0.3, "lines"), type = "closed")),
+#       # La légende
+#       legend.position = c(.9, .9),
+#       legend.title = element_text(size = rel(0.85), face = "bold"),
+#       legend.text = element_text(size = rel(0.70), face = "bold"),
+#       legend.key = element_rect(fill = "transparent", colour = NA),
+#       legend.key.size = unit(1.5, "lines"),
+#       legend.background = element_rect(fill = "transparent", colour = NA),
+#       # Les étiquettes dans le cas d'un facetting
+#       strip.background = element_rect(fill = "#17252D", color = "#17252D"),
+#       strip.text = element_text(size = rel(0.85), face = "bold", color = "white", margin = margin(5,0,5,0))
+#     )
+# }
+# 
+# annual.totals.CO <- witset.daily.CO %>%
+#   group_by(year) %>%
+#   summarize(total.annual.catch = sum(daily.count))
+# 
+# annual.totals.SK <- witset.daily %>%
+#   filter(Species %in% "SK") %>% 
+#   group_by(year) %>%
+#   summarize(total.annual.catch = sum(total.daily))
+# 
+# plot.SK.timing <- ggplot(witset.daily[witset.daily$Species %in% "SK",])+
+#   # geom_line(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
+#   #           linewidth = 1.25)+
+#   geom_bar(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
+#            stat="identity")+
+#   geom_text(data = annual.totals.SK,
+#             aes(x=ymd("2024-09-15"),y=500,
+#                 label = paste0("total catch = ",total.annual.catch)),
+#             fontface = "bold")+
 #   facet_wrap(~year)+
 #   scale_x_date(date_breaks = "2 weeks",date_labels = "%b-%d")+
+#   theme_witset()+
 #   theme(axis.text.x = element_text(angle=45, hjust=1))+
-#   labs(x="Date",y="Daily catch of Sockeye",title="Daily catch of chinook Compground+Canyon")
+#   labs(x="Date",y="Daily Catch of Sockeye",title="Daily Catch of Sockeye Campground+Canyon")
+# plot.SK.timing
+# # ggsave(plot = plot.SK.timing, filename = "plot.SK.timing19-24.png",device = "png",
+# #        width = 10, height = 5)
 # 
+# plot.CO.timing <- ggplot(witset.daily[witset.daily$Species %in% "CO",])+
+#   # geom_line(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
+#   #           linewidth = 1.25)+
+#   geom_bar(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2024-01-01")), y=total.daily),
+#             stat="identity")+
+#   geom_text(data = annual.totals.CO,
+#             aes(x=ymd("2024-08-05"),y=300,
+#                 label = paste0("total             \ncatch = ",total.annual.catch)),
+#             fontface = "bold")+
+#   facet_wrap(~year)+
+#   scale_x_date(date_breaks = "2 weeks",date_labels = "%b-%d")+
+#   theme_witset()+
+#   theme(axis.text.x = element_text(angle=45, hjust=1))+
+#   labs(x="Date",y="Daily Catch of Coho",title="Daily Catch of Coho Campground+Canyon")
+# plot.CO.timing
+# # ggsave(plot = plot.CO.timing, filename = "plot.CO.timing19-24.png",device = "png",
+# #        width = 10, height = 5)
+# 
+# # 
+# # ggplot(witset.daily[witset.daily$Species %in% "CH",])+
+# #   geom_line(aes(x=as_date(yday(Sample_Date)-1,origin=ymd("2023-01-01")), y=total.daily))+
+# #   facet_wrap(~year)+
+# #   scale_x_date(date_breaks = "2 weeks",date_labels = "%b-%d")+
+# #   theme(axis.text.x = element_text(angle=45, hjust=1))+
+# #   labs(x="Date",y="Daily catch of Sockeye",title="Daily catch of chinook Compground+Canyon")
+# # 
+
+# Timing of CO through Witset
+
+coho.timing <- witset %>% 
+  filter(Species %in% "CO") %>% 
+  arrange(Sample_Date) %>% 
+  group_by(year) %>% 
+  summarize(first.CO = as_date(first(Sample_Date)))
+  
+mean(coho.timing$first.CO)
+
+proj.start <- witset %>% 
+  #filter(Species %in% "CO") %>% 
+  arrange(Sample_Date) %>% 
+  group_by(year) %>% 
+  summarize(project.start = as_date(first(Sample_Date))) %>% 
+  left_join(coho.timing)
+         
+
+  
+  
+  
+  
+
