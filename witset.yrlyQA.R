@@ -22,8 +22,8 @@ library(gridExtra)
 #from db v3: 2012 to 2022
 
 nms <- names(read_excel("./data/Tag_Data_Coho.xlsx", n_max = 0))
-ct <- ifelse(grepl("^AppliedColor2", nms)|grepl("^Recaptured.Color2", nms), "text", 
-             ifelse(grepl("^AppliedTagNumber2", nms)|grepl("^Recaptured.number2", nms), 
+ct <- ifelse(grepl("^AppliedColor", nms)|grepl("^Recaptured.Color", nms), "text", 
+             ifelse(grepl("^AppliedTagNumber", nms)|grepl("^Recaptured.number", nms), 
                     "numeric","guess"))
 
 
@@ -41,58 +41,75 @@ witset.raw.upto22 <- rbind(read_excel("./data/Tag_Data_Sockeye.xlsx",
 # ct.eff <- ifelse(grepl("^start_time", nms.eff), "datetime", 
 #              ifelse(grepl("^end_time", nms.eff), "datetime","guess"))
 
-samplingeffort22 <- read_excel("./data/Sampling_effort.xlsx",.name_repair="universal") %>% 
-  left_join(read_excel("./data/Tag_Data_Sample_Dates.xlsx",.name_repair="universal"), 
-            by=c("sample_ID"="Sample_Id"))
+
+#RH commented this out
+#samplingeffort22 <- read_excel("./data/Sampling_effort.xlsx",.name_repair="universal") %>% 
+ # left_join(read_excel("./data/Tag_Data_Sample_Dates.xlsx",.name_repair="universal"), 
+  #          by=c("sample_ID"="Sample_Id"))
 
 
 
 # from db v3: 2023 
+#RH commented this out
 
-witset.raw.upto23 <- rbind(read_excel("./data/Tag_Data_Sockeye2023.xlsx",
-                                      .name_repair="universal",col_types = ct),
-                           read_excel("./data/Tag_Data_Coho2023.xlsx",
-                                      .name_repair="universal",col_types = ct),
-                           read_excel("./data/Tag_Data_Chinook2023.xlsx",
-                                      .name_repair="universal",col_types = ct),
-                           read_excel("./data/Tag_Data_Steelhead2023.xlsx",
-                                      .name_repair="universal",col_types = ct)) %>% 
-  left_join(read_excel("./data/Tag_Data_Sample_Dates2023.xlsx",.name_repair="universal"), by="Sample_Id")
+#witset.raw.upto23 <- rbind(read_excel("./data/Tag_Data_Sockeye2023.xlsx",
+ #                                     .name_repair="universal",col_types = ct),
+ #                      read_excel("./data/Tag_Data_Chinook2023.xlsx",
+ #                                      .name_repair="universal",col_types = ct),
+  #                         read_excel("./data/Tag_Data_Steelhead2023.xlsx",
+   #                                   .name_repair="universal",col_types = ct)) %>% 
+  #left_join(read_excel("./data/Tag_Data_Sample_Dates2023.xlsx",.name_repair="universal"), by="Sample_Id")
 
-samplingeffort23 <- read_excel("./data/Sampling_effort2023.xlsx",.name_repair="universal") %>% 
-  left_join(read_excel("./data/Tag_Data_Sample_Dates2023.xlsx",.name_repair="universal"), by=c("sample_ID"="Sample_Id"))
-
+#samplingeffort23 <- read_excel("./data/Sampling_effort2023.xlsx",.name_repair="universal") %>% 
+ # left_join(read_excel("./data/Tag_Data_Sample_Dates2023.xlsx",.name_repair="universal"), by=c("sample_ID"="Sample_Id"))
 
 
 
+#RH commented out 2025
 #do not yet have raw data for QAQC:
-witset.raw.upto24 <- rbind(read_excel("./data/Tag_Data_Sockeye2024.xlsx",
+#witset.raw.upto24 <- rbind(read_excel("./data/Tag_Data_Sockeye2024.xlsx",
+ #                         read_excel("./data/Tag_Data_Coho2024.xlsx",
+  #                                    .name_repair="universal",col_types = ct),
+   #                        read_excel("./data/Tag_Data_Chinook2024.xlsx",
+    #                                  .name_repair="universal",col_types = ct),
+     #                      read_excel("./data/Tag_Data_Steelhead2024.xlsx",
+      #                                .name_repair="universal",col_types = ct))%>%
+#  left_join(read_excel("./data/Tag_Data_Sample_Dates2024.xlsx",.name_repair="universal"),
+ #           by="Sample_Id") %>%
+ # filter(sample_year %in% 2024)
+
+
+
+#samplingeffort24 <- read_excel("./data/Sampling_effort2024.xlsx",.name_repair="universal") %>% 
+ # left_join(read_excel("./data/Tag_Data_Sample_Dates2024.xlsx",.name_repair="universal"), 
+ #           by=c("sample_ID"="Sample_Id")) %>% 
+ # filter(sample_year %in% 2024)
+
+
+#samplingeffort <- rbind(samplingeffort22,samplingeffort23, samplingeffort24) %>% 
+ # mutate(start_time = ymd_hms(paste(substr(Sample_Date, 1,10),substr(start_time, 12,19)))) %>% 
+#  mutate(end_time = ymd_hms(paste(substr(Sample_Date, 1,10),substr(end_time, 12,19)))) %>% 
+ # mutate(duration.hrs = difftime(end_time,start_time,units = "hours"))
+
+witset.raw.upto25 <- rbind(read_excel("./data/Tag_Data_Sockeye.xlsx",
                                       .name_repair="universal",col_types = ct),
-                           read_excel("./data/Tag_Data_Coho2024.xlsx",
+                           read_excel("./data/Tag_Data_Coho.xlsx",
                                       .name_repair="universal",col_types = ct),
-                           read_excel("./data/Tag_Data_Chinook2024.xlsx",
+                           read_excel("./data/Tag_Data_Chinook.xlsx",
                                       .name_repair="universal",col_types = ct),
-                           read_excel("./data/Tag_Data_Steelhead2024.xlsx",
+                           read_excel("./data/Tag_Data_Steelhead.xlsx",
                                       .name_repair="universal",col_types = ct))%>%
-  left_join(read_excel("./data/Tag_Data_Sample_Dates2024.xlsx",.name_repair="universal"),
+  left_join(read_excel("./data/Tag_Data_Sample_Dates.xlsx",.name_repair="universal"),
             by="Sample_Id") %>%
-  filter(sample_year %in% 2024)
+  filter(sample_year %in% 2025)
 
 
 
-samplingeffort24 <- read_excel("./data/Sampling_effort2024.xlsx",.name_repair="universal") %>% 
-  left_join(read_excel("./data/Tag_Data_Sample_Dates2024.xlsx",.name_repair="universal"), 
+samplingeffort24 <- read_excel("./data/Sampling_effort.xlsx",.name_repair="universal") %>% 
+  left_join(read_excel("./data/Tag_Data_Sample_Dates.xlsx",.name_repair="universal"), 
             by=c("sample_ID"="Sample_Id")) %>% 
-  filter(sample_year %in% 2024)
-
-
-samplingeffort <- rbind(samplingeffort22,samplingeffort23, samplingeffort24) %>% 
-  mutate(start_time = ymd_hms(paste(substr(Sample_Date, 1,10),substr(start_time, 12,19)))) %>% 
-  mutate(end_time = ymd_hms(paste(substr(Sample_Date, 1,10),substr(end_time, 12,19)))) %>% 
-  mutate(duration.hrs = difftime(end_time,start_time,units = "hours"))
-
-
-witset.raw <- rbind(witset.raw.upto22, witset.raw.upto23, witset.raw.upto24) 
+  filter(sample_year %in% 2025)
+witset.raw <- (witset.raw.upto25) 
 
 
 #clean up and pair down dataset
@@ -143,7 +160,7 @@ rm(list = c("samplingeffort22","samplingeffort23","samplingeffort24", "ct","nms"
 
 
 
-yr.select.QA <- 2015
+yr.select.QA <- 2025
 
 
 #species records missing dates:
@@ -250,7 +267,7 @@ tmp <- witset %>%
 #2022: were 19 dupes, resolved most except two CO with missing tag number
 #2023: were 95 dupes, 9 CO not easily resolved: B-7032,7305,7274,7281*,7898,8119,8251,52747,52751 
 #2024: were 32 dupes, 2 SK not easily resolved
-
+#2025: were 19 dupes, 5 total, 1 SK and 4 CO cannot easily resolve (SK: 7801, CO: 21058, 21688, 21689, 18789)
 
 #tool for searching tag #s 
 # witset[grep("66501",x = witset$AppliedTagNumber),]
@@ -277,6 +294,7 @@ witset %>%
 # about 7 entries total > 2018. Reduced to 2
 # 1 more in 2023
 # 3 in 2024 - fixed
+#3 in 2025 - fixed all. Discovered that 09/17 coho sheet was entered as SK, changed this
 
 
 #difference between those with tag status R and AR vs 
@@ -311,12 +329,14 @@ witset %>%
 # and just use the recap tag number for the MR analysis
 # in 2023 there was one SK missing tag number with tag color
 # in 2024 they have many recap tag col missing, one not quickly resolvable 
+# in 2025 1 recap with no tag number, was a tag loss recap that was not re-tagged, changed tag status to NA
+# in 2025, 1 coho recap (tag number 132160) with no color - tag number misrecorded, not reconcileable. This tag doesn't exist
 
 
 
 # orphan recap tags (that were never applied) - this version using tag status 
 uniq.applied.tag <- witset %>% 
-  filter(year %in% yr.select) %>% 
+  filter(year %in% yr.select.QA) %>% 
   filter(!is.na(tag.yr.sp) & TagStatus %in% c("A","A2","AR")) %>%
   group_by(year) %>% 
   reframe(uniq.tag = unique(tag.yr.sp)) %>% 
@@ -348,7 +368,7 @@ tot.recap.orphans
 
 #how many recaptures without a new tag record? This one using color-number combos
 (new.recaps <- witset %>% 
-    filter(year %in% yr.select,Species %in% c("CO","SK")) %>% 
+    filter(year %in% yr.select.QA,Species %in% c("CO","SK")) %>% 
     filter(!is.na(recap.tag), 
            !(recap.tag %in% new.tag) )  %>% 
     select(Sample_Date, Location_Code, Species, Counter, recap.tag, Sex, ForkLength) %>% 
@@ -375,6 +395,10 @@ tot.recap.orphans
 #2024 CO: 6 tags not resolvable, 4 from likely missing pages
 #2024 SK: 4 tags not resolvable, 1 likely from missing page.
 
+#2025 there are 10 recaptured tags without applied tag numbers 
+#2025 2 CO unresolveable: 1741, 132160 both incorrectly recorded
+
+
 
 #how many new tag numbers with no colour?
 witset %>% 
@@ -386,10 +410,11 @@ witset %>%
 #had three (2 CO, 1ST)-all fixed. Just 5 between CH and ST
 # 2023 none
 # 2024 none
+#2025 none
 
 #how many new tag colours with no tag number?
 (missing.applied.tagnum <- witset %>% 
-    filter(!is.na(AppliedColor),is.na(AppliedTagNumber), year %in% yr.select,Species %in% c("CO","SK")) %>% 
+    filter(!is.na(AppliedColor),is.na(AppliedTagNumber), year %in% yr.select.QA,Species %in% c("CO","SK")) %>% 
     select(year, Sample_Date, Counter, new.tag, Species, Location_Code) %>% 
     group_by(year, Species) %>% 
     summarize(no.applied.tag = length(Species)))
@@ -400,10 +425,11 @@ witset %>%
 # 4 tags with no number in 2022, could only fix 2
 # 3 tags with no number in 2023, could fix 2, 1 SK remaining
 # 5 SK tags in 2024 all fixed
+#2025, 1 SK, fixed
 
 #how many recap tag colours with no tag number?
 (missing.recap.tagnum <- witset %>% 
-    filter(!is.na(Recaptured.Color),is.na(Recaptured.number), year %in% yr.select,Species %in% c("CO","SK")) %>% 
+    filter(!is.na(Recaptured.Color),is.na(Recaptured.number), year %in% yr.select.QA,Species %in% c("CO","SK")) %>% 
     select(year, Sample_Date, Counter, recap.tag, Species, Location_Code) %>% 
     group_by(year, Species) %>% 
     summarize(no.recap.tag = length(Species)))
@@ -414,6 +440,7 @@ witset %>%
 # 1 in 2022, unfixable
 # 6 in 2023, fixed 4, 2 remaining
 # 1 SK in 2024, fixed
+# 2025 1 SK, fixed
 
 #how many recap tag numbers with no colour?
 witset %>% 
@@ -426,6 +453,7 @@ witset %>%
 #none in 2022
 #5 CO in 2023. I could add blue here but the tag numbers don't make sense either
 # 13 in 2024, all but one fixed
+# 2025 - cannot reconcile 1 (tag number 132160) misrecorded tag number (doesn't exist, too many digits), don't know what colour this is 
 
 
 #Check if the tag status is recorded incorrectly:
@@ -458,6 +486,7 @@ no.tag.number
 #   CO - 3 lost tags, 2 re-applied (ARs) and 1 not
 #2019 last 5 not resolveable
 #2024 
+#2025 none
 
 #### Toboggan data ####
 
@@ -527,4 +556,5 @@ tobog %>%
             recaps.witset = length(which(!is.na(origin))),
             total.notrecaps = length(which(recap_tag_colour %in% c(NA))))
 #TBC tag recaps should now be zero (removed above)
+
 
